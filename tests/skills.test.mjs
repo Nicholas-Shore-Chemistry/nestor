@@ -20,6 +20,7 @@ test('run skill pre-approves only named scripts', () => {
     'Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/ctx.mjs" *)',
     'Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/tick.mjs" *)',
     'Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/wait.mjs" *)',
+    'Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/cost.mjs" *)',
     'Read(${CLAUDE_PLUGIN_ROOT}/rules/*)',
     'Edit(./orchestration/HANDOFF-*.md)',
     'Write(./orchestration/HANDOFF-*.md)',
@@ -30,7 +31,7 @@ test('run skill pre-approves only named scripts', () => {
     // the controller ticks queue entries; it never creates a queue file
     'Edit(./orchestration/QUEUE*.md)',
   ]);
-  assert.equal(bash.length, 5);
+  assert.equal(bash.length, 6);
 });
 
 test('every file grant of every skill is scoped: the rules read, and orchestration/ writes for run only', () => {

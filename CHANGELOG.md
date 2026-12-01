@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.1 (unreleased)
+
+- Cost line: new `scripts/cost.mjs` prints what one work package cost, from the usage log and the statusline
+  snapshot: `cost 5h=29 7d=4 wall=31m wait=0m agents=7 (gp 6, nestor 1) usd=8.2`, with `--json` for the counts
+  per agent type and the yield (USD per weekly point). The controller adds the line to each `WP-DONE` status line
+  (`controller.md` §1); the run skill pre-approves the script. The statusline cost covers sub-agents. Byte-neutral
+  for the controller: shorter wording in `controller.md` §1 and §2 (#44).
+
 ## 0.3.0
 
 - Brief queue: `/nestor:run` takes a queue file (`orchestration/QUEUE*.md`, first line `# NestOr queue`, one
