@@ -260,15 +260,23 @@ verdict or what the script prints.
 After a run, the user can measure what it cost:
 
 ```
-node <root>/scripts/calibrate.mjs --log orchestration/usage-log.jsonl [--session-id <id>] [--transcripts <dir>] [--out <file> | --no-write]
+node <root>/scripts/calibrate.mjs --log orchestration/usage-log.jsonl [--session-id <id>] [--transcripts <dir>] [--price-weights] [--out <file> | --no-write]
 ```
 
 It reads the log and the transcripts of the run's sessions (main transcript and every sub-agent) and prints one JSON
 object, also written to `<config>/nestor/calibration.json`:
 
 - `agents`: per agent type and model, start-up tokens (median, max), the share of the start-up served from cache,
-  growth per turn, turns, and weighted token-equivalents (cache read 0.1, input 1, cache write 1.25 for 5 min and 2 for
-  1 h, output 5, the API price ratios).
+  growth per turn, turns, and weighted token-equivalents (input 1, cache write 1.25 for 5 min and 2 for 1 h, output 5,
+  the API price ratios; cache read fitted, see `weights`).
+- `weights`: the cache-read weight is fitted from the data. A second least-squares fit through the origin has two
+  columns, cache-read Mtok and the rest (input, cache write and output at price ratios); the read weight is
+  `k_read / k_rest`, its standard error from the fit's covariance. It is used only when the columns are not collinear
+  (`gram_det` at least 0.02), both coefficients are above zero and the error is below 50 % of the value; then
+  `weights.fitted` is true, `cache_read_se` and `cache_read_price` (0.1) are added, and every figure in this list uses
+  the fitted weight. Otherwise the price ratio 0.1 stays and a note says why. `read_weight_fit` holds the fit's
+  numbers. Input, cache write and output cannot be told apart in the data, so they keep their price ratios.
+  `--price-weights` skips the fit (all price ratios, for comparison).
 - `pct_per_mtok`: how many percent of the 5h window one million weighted token-equivalents cost, fitted by least
   squares over intervals between log readings inside one window. Readings are whole percents, so an interval spans at
   least 3 points. An interval is dropped when another session's statusline snapshot was updated inside it, or when the
