@@ -114,5 +114,7 @@ test('the command rule reaches the worker rules file and every brief', () => {
   assert.match(wf, /git commit -m '<summary>'`, one more `-m '<paragraph>'`\s+per\s+paragraph/);
   for (const f of [wf, fs.readFileSync(path.join(PLUGIN, 'agents', 'worker.md'), 'utf8')])
     assert.doesNotMatch(f, /commit -m "/);
-  assert.match(wf, /write only your own handoff in\s+`orchestration\/`, never `rules\.md`/);
+  assert.match(wf, /write only your own handoff, at its given path \(folder missing: stop and report\),\s+never\s+`rules\.md`/);
+  // a relative handoff path let a worker resolve it against the workspace root instead of the project
+  assert.match(wf, /Give the agent absolute paths of brief, handoff and shared rules file/);
 });
