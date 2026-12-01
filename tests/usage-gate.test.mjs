@@ -510,3 +510,29 @@ test('headless: without --wait the verdict is the same as interactive', () => {
   assert.equal(r.code, 10);
   assert.equal(r.out.wait_skipped, undefined);
 });
+
+test('lowerBound: a stale 5h reading that blocks still blocks; one that does not stays NO-DATA', () => {
+  const stale = NOW - 60 * 60_000;
+  const lb = { action: 'orch', lowerBound: true };
+  const block = ev(dirWith([{ five: 60, updated: stale }]), lb);
+  assert.equal(block.verdict, 'NO-START');
+  assert.equal(block.fresh, false);
+  assert.equal(block.kill_workers, false);
+  assert.match(block.reason, /stale 5h, lower bound/);
+  assert.equal(ev(dirWith([{ five: 85, updated: stale }]), lb).verdict, 'STOP');
+  assert.equal(ev(dirWith([{ five: 99, updated: stale }]), lb).kill_workers, false);
+  assert.equal(ev(dirWith([{ five: 30, updated: stale }]), lb).verdict, 'NO-DATA');
+  // Without the flag a stale reading never blocks on the 5h line.
+  assert.equal(ev(dirWith([{ five: 60, updated: stale }]), { action: 'orch' }).verdict, 'NO-DATA');
+  // A passed 5h reset is no lower bound of the new window.
+  assert.equal(ev(dirWith([{ five: 60, updated: stale, reset: NOW - 60_000 }]), lb).needs_reading, true);
+});
+
+test('lowerBound: stale 5h and weekly both blocking report the later reset', () => {
+  const stale = NOW - 60 * 60_000;
+  const lb = { action: 'orch', lowerBound: true };
+  const fiveLater = ev(dirWith([{ five: 60, week: 90, updated: stale, reset: NOW + 4 * 3600_000, weekReset: NOW + 3600_000 }]), lb);
+  assert.equal(fiveLater.resets_at, iso(NOW + 4 * 3600_000));
+  const weekLater = ev(dirWith([{ five: 60, week: 90, updated: stale, reset: NOW + 3600_000, weekReset: NOW + 2 * 86400_000 }]), lb);
+  assert.equal(weekLater.resets_at, iso(NOW + 2 * 86400_000));
+});
