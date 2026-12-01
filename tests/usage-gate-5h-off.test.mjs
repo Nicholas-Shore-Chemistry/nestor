@@ -34,13 +34,20 @@ test('5h off: weekly STOP', () => {
   assert.equal(ev(dirWith([{ five: 1, week: 95 }])).verdict, 'STOP');
 });
 
-test('5h off: weekly NO-START', () => {
-  assert.equal(ev(dirWith([weekOnly(85)])).verdict, 'NO-START');
-  assert.equal(ev(dirWith([weekOnly(84)])).verdict, 'GO');
+test('5h off: weekly NO-START for orch only (#40)', () => {
+  assert.equal(ev(dirWith([weekOnly(85)]), { action: 'orch' }).verdict, 'NO-START');
+  assert.equal(ev(dirWith([weekOnly(84)]), { action: 'orch' }).verdict, 'GO');
+  for (const action of ['worker', 'opus']) assert.equal(ev(dirWith([weekOnly(91)]), { action }).verdict, 'GO', action);
+});
+
+test('5h off: a stale weekly reading over a line still blocks (usage only rises in a window)', () => {
+  const r = ev(dirWith([weekOnly(86, { updated: NOW - 30 * 60_000 })]), { action: 'orch' });
+  assert.equal(r.verdict, 'NO-START');
+  assert.equal(ev(dirWith([weekOnly(95, { updated: NOW - 30 * 60_000 })])).verdict, 'STOP');
 });
 
 test('5h off: wait_min from the weekly reset', () => {
-  const r = ev(dirWith([weekOnly(90, { reset: NOW + 120 * 60_000 })]));
+  const r = ev(dirWith([weekOnly(90, { reset: NOW + 120 * 60_000 })]), { action: 'orch' });
   assert.equal(r.verdict, 'NO-START');
   assert.equal(r.wait_min, 120);
   assert.equal(r.resets_at, iso(NOW + 120 * 60_000));

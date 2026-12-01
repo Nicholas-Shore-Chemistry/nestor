@@ -117,7 +117,7 @@ test('--log writes the gate result like usage-gate.mjs', () => {
 
 test('usage-gate --brief: same line without ctx fields, same exit code', () => {
   const g = tick(setup([{ five: 70 }]), ['--path', 'slow', '--action', 'orch', '--brief'], {}, GATE);
-  assert.match(g.out, /^NO-START 5h=70 7d=40 reset=\S+ wait=\d+ kill=0 now=\S+ reason="/);
+  assert.match(g.out, /^NO-START 5h=70 7d=40 reset=\S+ wreset=\S+ wait=\d+ kill=0 now=\S+ reason="/);
   assert.ok(!g.out.includes('ctx='));
   assert.equal(g.code, 10);
   const plain = tick(setup([{ five: 30 }]), [], {}, GATE);

@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { evaluate, pollDelayMs, waitDelayMs } from '../plugins/nestor/scripts/usage-gate.mjs';
+import { briefLine, evaluate, pollDelayMs, waitDelayMs } from '../plugins/nestor/scripts/usage-gate.mjs';
 import { DEFAULTS, mergeConfig } from '../plugins/nestor/scripts/lib/nestor-config.mjs';
 import { spawn } from 'node:child_process';
 import { iso, writeSnaps, cfgDir } from './gate-helpers.mjs';
@@ -91,9 +91,72 @@ test('weekly over the stop line stops', () => {
   assert.equal(ev(dirWith([{ five: 5, week: 92 }])).verdict, 'STOP');
 });
 
-test('weekly over the start line gives NO-START', () => {
-  assert.equal(ev(dirWith([{ five: 5, week: 85 }])).verdict, 'NO-START');
-  assert.equal(ev(dirWith([{ five: 5, week: 84 }])).verdict, 'GO');
+test('weekly over the start line gives NO-START for orch only', () => {
+  assert.equal(ev(dirWith([{ five: 5, week: 85 }]), { action: 'orch' }).verdict, 'NO-START');
+  assert.equal(ev(dirWith([{ five: 5, week: 84 }]), { action: 'orch' }).verdict, 'GO');
+});
+
+// #40: weekly.start holds back new work packages; a started one runs on to weekly.stop.
+test('#40: 7d between start and stop: orch NO-START, worker and opus GO', () => {
+  const d = dirWith([{ five: 20, week: 86 }]);
+  assert.equal(ev(d, { action: 'orch' }).verdict, 'NO-START');
+  assert.equal(ev(d, { action: 'orch' }).reason, '7d 86% >= 85% (weekly start)');
+  for (const action of ['worker', 'opus']) {
+    const r = ev(d, { action });
+    assert.equal(r.verdict, 'GO', action);
+    assert.match(r.reason, /7d 86% < 92% \(weekly stop\)/);
+  }
+});
+
+test('#40: 7d at stop: STOP for every action', () => {
+  for (const action of ['orch', 'worker', 'opus']) assert.equal(ev(dirWith([{ five: 20, week: 92 }]), { action }).verdict, 'STOP', action);
+});
+
+test('#40: a weekly block reports the weekly reset; weekly_resets_at is on every result', () => {
+  const weekReset = NOW + 30 * 3600_000;
+  const r = ev(dirWith([{ five: 20, week: 86, weekReset }]), { action: 'orch' });
+  assert.equal(r.resets_at, iso(weekReset));
+  assert.equal(r.wait_min, 30 * 60);
+  assert.equal(r.weekly_resets_at, iso(weekReset));
+  const go = ev(dirWith([{ five: 20, week: 10, weekReset }]));
+  assert.equal(go.verdict, 'GO');
+  assert.equal(go.resets_at, iso(NOW + 3 * 3600_000));
+  assert.equal(go.weekly_resets_at, iso(weekReset));
+});
+
+test('#40: briefLine shows wreset= on a non-GO line only, and only when it differs from reset', () => {
+  const w = '2026-12-07T00:00:00.000Z';
+  const five = '2026-12-01T03:00:00.000Z';
+  const base = { five_hour: 66, seven_day: 40, wait_min: 10, kill_workers: false, reason: 'x' };
+  const line = (o) => briefLine({ ...base, ...o }, '2026-12-01T00:00:00.000Z');
+  assert.match(line({ verdict: 'NO-START', resets_at: five, weekly_resets_at: w }), / reset=2026-12-01T03:00Z wreset=2026-12-07T00:00Z wait=/);
+  assert.doesNotMatch(line({ verdict: 'NO-START', resets_at: w, weekly_resets_at: w }), /wreset=/);
+  assert.doesNotMatch(line({ verdict: 'GO', resets_at: five, weekly_resets_at: w }), /wreset=/);
+  assert.doesNotMatch(line({ verdict: 'NO-DATA', resets_at: null, weekly_resets_at: null }), /wreset=/);
+});
+
+test('#40: 5h and weekly both blocking report the later reset (the first time both can have cleared)', () => {
+  const weekReset = NOW + 30 * 3600_000;
+  const r = ev(dirWith([{ five: 70, week: 86, weekReset }]), { action: 'orch' });
+  assert.equal(r.verdict, 'NO-START');
+  assert.equal(r.resets_at, iso(weekReset));
+  // weekly resets first: the 5h reset is the later one
+  const r2 = ev(dirWith([{ five: 70, week: 86, weekReset: NOW + 3600_000 }]), { action: 'orch' });
+  assert.equal(r2.resets_at, iso(NOW + 3 * 3600_000));
+  const s = ev(dirWith([{ five: 80, week: 95, weekReset }]));
+  assert.equal(s.verdict, 'STOP');
+  assert.equal(s.resets_at, iso(weekReset));
+});
+
+test('#40: a weekly block holds on a stale or passed 5h reading (no needs_reading at the 5h reset)', () => {
+  for (const o of [{ reset: NOW - 60_000 }, { updated: NOW - 3 * 3600_000 }]) {
+    const r = ev(dirWith([{ five: 10, week: 86, ...o }]), { action: 'orch' });
+    assert.equal(r.verdict, 'NO-START', JSON.stringify(o));
+    assert.equal(r.needs_reading, false);
+    assert.equal(r.resets_at, iso(NOW + 3 * 86400_000));
+  }
+  // without a weekly block, the 5h reset still asks for a reading
+  assert.equal(ev(dirWith([{ five: 10, week: 86, reset: NOW - 60_000 }])).needs_reading, true);
 });
 
 test('custom thresholds from config change the verdict', () => {
@@ -293,6 +356,18 @@ test('--wait exits at once with NO-DATA when the reset passes during the wait', 
   assert.equal(r.verdict, 'NO-DATA');
   assert.equal(r.needs_reading, true);
   assert.ok(Date.now() - t0 < 20_000);
+});
+
+test('#40: --wait under a weekly block runs past a 5h reset and ends at the weekly reset', async () => {
+  const base = cfgDir([{ five: 10, week: 86, reset: Date.now() + 1500, weekReset: Date.now() + 4000 }]);
+  const t0 = Date.now();
+  const { done } = runWait(base, ['--action', 'orch', '--max-wait-min', '1']);
+  const { code, out } = await done;
+  assert.equal(code, 12, out);
+  const r = JSON.parse(out.trim());
+  assert.equal(r.reason, 'no reading since the weekly reset');
+  assert.equal(r.needs_reading, true);
+  assert.ok(Date.now() - t0 >= 3500, `ended after ${Date.now() - t0} ms, before the weekly reset`);
 });
 
 test('--wait that starts needing a reading keeps polling until GO', async () => {
