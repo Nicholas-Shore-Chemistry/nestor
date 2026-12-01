@@ -7,6 +7,11 @@
   per agent type and the yield (USD per weekly point). The controller adds the line to each `WP-DONE` status line
   (`controller.md` §1); the run skill pre-approves the script. The statusline cost covers sub-agents. Byte-neutral
   for the controller: shorter wording in `controller.md` §1 and §2 (#44).
+- Calibration per model: `calibrate.mjs` also fits one coefficient per model family (`pct_per_mtok_by_model`, with
+  standard errors in `pct_per_mtok_se` and fit facts in `model_fit`). A family needs tokens in at least 30 intervals,
+  the others share one free rest coefficient; collinear shares and coefficients at or below zero are reported, not
+  fitted. `burn_pct` uses an agent's own family coefficient when fitted. The
+  blended `pct_per_mtok` is unchanged (#44).
 
 ## 0.3.0
 
