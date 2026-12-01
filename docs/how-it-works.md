@@ -86,10 +86,12 @@ node <root>/scripts/usage-gate.mjs --path <slow|fast> --action <orch|worker|opus
 use it.
 
 `--action` is `orch` for a new sub-orchestrator or a run start, `opus` for an Opus agent, and `worker` for everything
-else. The script prints one JSON line with `verdict`, `reason`, `hint`, `resets_at`, `wait_min`, `kill_workers`,
-`headless` and `now`, the time of the reading. With `--log` it creates the log's folder if it is missing, so a fresh
-project needs no `mkdir`. It creates one level only: a path with more missing folders gets no log line, and the verdict
-is unchanged.
+else. The script prints one JSON line with `verdict`, `reason`, `hint`, `resets_at`, `wait_min`, `weekly_resets_at`,
+`kill_workers`, `headless` and `now`, the time of the reading. `resets_at` and `wait_min` belong to the window that
+blocks: the weekly one on a weekly `NO-START` or `STOP`, the later of the two when both block, the 5-hour one
+otherwise. `weekly_resets_at` is always the weekly reset, also on `GO`. With `--log` it creates the log's folder if it
+is missing, so a fresh project needs no `mkdir`. It creates one level only: a path with more missing folders gets no
+log line, and the verdict is unchanged.
 
 | Verdict | Exit code | Meaning |
 |---|---|---|
@@ -102,9 +104,13 @@ is unchanged.
 
 The 5-hour check starts an orchestrator only below `fiveHour.<path>.orch`, a worker only below `fiveHour.<path>.worker`,
 and an Opus agent only below `fiveHour.<path>.opus`. It stops everything at or above `fiveHour.<path>.stop`. The weekly
-check refuses new starts at `weekly.start` and stops at `weekly.stop`. When the 5-hour reading reaches
-`fiveHour.killWorkers`, `kill_workers` is true, and the rules tell the orchestrator to stop running workers and rebuild
-from git and their report files.
+check refuses new work packages (`--action orch`) at `weekly.start`; workers and Opus agents of a started work package
+go on until `weekly.stop`, which stops every action. A whole work package costs about 3 to 5 weekly points, so the gap
+between the two lines lets a started one finish. `weekly.start` is a per-user setting: raise it if NestOr gets most
+of your week, keep it lower to leave room for other work. Usage only rises inside a window, so a stale weekly reading
+over a line still blocks, and a 5-hour reset does not lift it. When the 5-hour reading reaches `fiveHour.killWorkers`,
+`kill_workers` is true, and the rules tell the orchestrator to stop running workers and rebuild from git and their
+report files.
 
 `NO-DATA` denies safely. The gate answers `NO-DATA` when no snapshot holds rate limits, when the newest reading is older
 than `gate.freshMin`, when the 5-hour window is missing, or when the window has passed its reset. A plan without
@@ -227,10 +233,11 @@ node <root>/scripts/tick.mjs --path <slow|fast> --action <orch|worker|opus> [--t
 GO 5h=37 7d=17 reset=2026-11-13T11:40Z wait=212 ctx=87k turns=41 kill=0 now=2026-11-13T08:28Z
 ```
 
-A verdict other than `GO` adds `reason="..."`. `NO-DATA` adds `needs_reading=1` when the window has reset and no
-reading exists yet, and a headless session adds `headless=1`. If the context check fails (ctx-meter missing, no
-transcript found), the line says `ctx=?`; the verdict and the exit code do not change. `--json` prints
-`{"gate": ..., "ctx": ...}` with the full objects. The sub-orchestrator passes `--tag`, the controller
+A verdict other than `GO` adds `reason="..."`, and `wreset=<weekly reset>` right after `reset=` when the two differ
+(for example a 5-hour `NO-START`); a `GO` line leaves it out to stay short. `NO-DATA` adds `needs_reading=1` when the
+window has reset and no reading exists yet, and a headless session adds `headless=1`. If the context check fails
+(ctx-meter missing, no transcript found), the line says `ctx=?`; the verdict and the exit code do not change. `--json`
+prints `{"gate": ..., "ctx": ...}` with the full objects. The sub-orchestrator passes `--tag`, the controller
 `--session-id`.
 
 Before a spawn no extra gate call is needed while the latest tick is `GO`, younger than `gate.freshMin` and nothing was
@@ -514,8 +521,8 @@ of context, and `Min` values are minutes.
 | `fiveHour.fast.opus` | `45` | Fast pathway: no new Opus agent at or above this. |
 | `fiveHour.fast.stop` | `70` | Fast pathway: stop at or above this. |
 | `fiveHour.killWorkers` | `95` | At or above this, running workers are stopped. |
-| `weekly.start` | `85` | No new starts at or above this weekly percentage. |
-| `weekly.stop` | `92` | Stop at or above this weekly percentage. |
+| `weekly.start` | `85` | No new work package at or above this weekly percentage; started ones go on. |
+| `weekly.stop` | `92` | Every action stops at or above this weekly percentage. |
 | `context.subOrchSoftK` | `130` | A sub-orchestrator finishes its step and rotates at this context size. |
 | `context.subOrchHardK` | `150` | A sub-orchestrator rotates at once at this size. |
 | `context.controllerK` | `150` | The controller writes a resume point and ends its session at this size. |

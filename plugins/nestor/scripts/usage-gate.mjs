@@ -14,6 +14,8 @@
 // --brief prints one short line instead of the JSON (see briefLine); tick.mjs adds the context fields.
 //
 // Verdicts (stdout, one JSON line): GO (exit 0), NO-START (10), STOP (11), NO-DATA (12), ERROR (2).
+// Weekly: NO-START at weekly.start for --action orch only (no new work package), STOP at weekly.stop for every
+// action. resets_at / wait_min belong to the blocking window; weekly_resets_at is always the weekly reset.
 // With --wait the script blocks until GO (exit 0), or, when the window resets during the wait, NO-DATA (exit 12), or the max wait (TIMEOUT, exit 3).
 // Run --wait in the background so the waiting costs no model turns.
 // In a non-interactive session (claude -p or an SDK host: CLAUDE_CODE_ENTRYPOINT starts with "sdk-") --wait
@@ -138,7 +140,13 @@ export function evaluate({ pathway = 'slow', action = 'worker', now = Date.now()
   });
   const fiveOn = base.five_hour_enabled;
   // With the 5h switch off, freshness, resets_at and wait_min come from the weekly reading.
-  const res = { ...base, five_hour: five?.pct ?? null, seven_day: week?.pct ?? null, ...fromWindow(fiveOn ? five : week) };
+  const res = {
+    ...base,
+    five_hour: five?.pct ?? null,
+    seven_day: week?.pct ?? null,
+    ...fromWindow(fiveOn ? five : week),
+    weekly_resets_at: week?.reset ? new Date(week.reset).toISOString() : null,
+  };
   const noData = (reason, hint) => ({ ...res, verdict: 'NO-DATA', reason, hint });
   const needsReading = (what) => ({
     ...res,
@@ -151,31 +159,54 @@ export function evaluate({ pathway = 'slow', action = 'worker', now = Date.now()
 
   if (!snaps.length) return noData('no snapshot with rate limits', HINTS.noData);
 
+  // Weekly verdict: `weekly.start` holds back new work packages only (--action orch); `weekly.stop` stops every
+  // action. Usage only rises inside a window, so a stale weekly reading over a line still blocks, and no 5h
+  // reading can lift it: the block, with the weekly reset, comes before the 5h freshness checks.
+  const off = fiveOn ? '' : '; 5h off';
+  const weekBlock =
+    !week || week.passed
+      ? null
+      : week.pct >= wk.stop
+        ? { verdict: 'STOP', reason: `7d ${week.pct}% >= ${wk.stop}% (weekly stop${off})` }
+        : action === 'orch' && week.pct >= wk.start
+          ? { verdict: 'NO-START', reason: `7d ${week.pct}% >= ${wk.start}% (weekly start${off})` }
+          : null;
+  const weekly = (b) => ({ ...res, ...fromWindow(week), ...b });
+
   if (!fiveOn) {
     if (!week) return noData('no weekly window in rate limits', HINTS.noWindows);
     // A passed weekly reset says nothing about usage since, however fresh the snapshot is.
     if (week.passed) return needsReading('weekly');
+    if (weekBlock) return weekly(weekBlock);
     if (!week.fresh) return noData('snapshot stale', HINTS.stale);
-    if (week.pct >= wk.stop) return { ...res, verdict: 'STOP', reason: `7d ${week.pct}% >= ${wk.stop}% (weekly stop; 5h off)` };
-    if (week.pct >= wk.start)
-      return { ...res, verdict: 'NO-START', reason: `7d ${week.pct}% >= ${wk.start}% (weekly start; 5h off)` };
-    return { ...res, verdict: 'GO', reason: `7d ${week.pct}% < ${wk.start}% (5h off)` };
+    const line = action === 'orch' ? wk.start : wk.stop;
+    return { ...res, verdict: 'GO', reason: `7d ${week.pct}% < ${line}% (5h off)` };
   }
 
   if (!five) return week ? noData('no 5h window in rate limits', HINTS.noFiveHour) : noData('no usage windows in rate limits', HINTS.noWindows);
-  if (five.passed) return needsReading('5h');
   if (week?.passed) return needsReading('weekly');
+  if (weekBlock && (five.passed || !five.fresh)) return weekly(weekBlock);
+  if (five.passed) return needsReading('5h');
   if (!five.fresh) return noData('snapshot stale', HINTS.stale);
 
   res.kill_workers = five.pct >= config.fiveHour.killWorkers;
   const weekTxt = week ? `${week.pct}%` : '?';
-  if (five.pct >= th.stop || (week && week.pct >= wk.stop))
-    return { ...res, verdict: 'STOP', reason: `5h ${five.pct}% (stop ${th.stop}%), 7d ${weekTxt} (stop ${wk.stop}%)` };
-  if (five.pct >= th[action])
-    return { ...res, verdict: 'NO-START', reason: `5h ${five.pct}% >= ${th[action]}% (${action})` };
-  if (week && week.pct >= wk.start)
-    return { ...res, verdict: 'NO-START', reason: `7d ${week.pct}% >= ${wk.start}% (weekly start)` };
-  return { ...res, verdict: 'GO', reason: `5h ${five.pct}% < ${th[action]}%, 7d ${weekTxt} < ${wk.start}%` };
+  const fiveStop = five.pct >= th.stop;
+  const fiveBlock = five.pct >= th[action];
+  // Both lines blocking: report the later reset, the first time both can have cleared.
+  const both = (b) => (week.reset > five.reset ? weekly(b) : { ...res, ...b });
+  if (fiveStop || weekBlock?.verdict === 'STOP') {
+    const b = { verdict: 'STOP', reason: `5h ${five.pct}% (stop ${th.stop}%), 7d ${weekTxt} (stop ${wk.stop}%)` };
+    if (!weekBlock) return { ...res, ...b };
+    return fiveBlock ? both(b) : weekly(b);
+  }
+  if (fiveBlock) {
+    const b = { verdict: 'NO-START', reason: `5h ${five.pct}% >= ${th[action]}% (${action})` };
+    return weekBlock ? both(b) : { ...res, ...b };
+  }
+  if (weekBlock) return weekly(weekBlock);
+  const line = action === 'orch' ? `${wk.start}% (weekly start)` : `${wk.stop}% (weekly stop)`;
+  return { ...res, verdict: 'GO', reason: `5h ${five.pct}% < ${th[action]}%, 7d ${weekTxt} < ${line}` };
 }
 
 /** Reason prefix that tells the user the config was not used as written ('' when it was). */
@@ -206,13 +237,18 @@ const minIso = (iso) => (typeof iso === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d/
 /**
  * One short line for a verdict result, fixed order:
  * `GO 5h=37 7d=17 reset=2026-11-13T11:40Z wait=212 [ctx=87k turns=41] kill=0 now=2026-11-13T08:28Z`.
- * Non-GO adds `reason="..."`; NO-DATA with needs_reading adds `needs_reading=1`; headless adds `headless=1`.
+ * Non-GO adds `wreset=<weekly reset>` after `reset=` when the two differ (GO keeps the line short; the JSON
+ * always has weekly_resets_at), and `reason="..."`; NO-DATA with needs_reading adds `needs_reading=1`;
+ * headless adds `headless=1`. Example: `NO-START 5h=66 7d=40 reset=2026-11-13T11:40Z wreset=2026-11-17T00:00Z ...`.
  * `ctx` is the optional context reading ({ k, turns }, or null for `ctx=?`); omit it (undefined) for no ctx fields.
  */
 export function briefLine(res, now = new Date().toISOString(), ctx) {
   const p = [res.verdict];
   if (res.verdict === 'ERROR') return `ERROR reason=${JSON.stringify(res.reason ?? '')} now=${now.slice(0, 16)}Z`;
-  p.push(`5h=${num1(res.five_hour)}`, `7d=${num1(res.seven_day)}`, `reset=${minIso(res.resets_at)}`, `wait=${num1(res.wait_min)}`);
+  p.push(`5h=${num1(res.five_hour)}`, `7d=${num1(res.seven_day)}`, `reset=${minIso(res.resets_at)}`);
+  const wreset = minIso(res.weekly_resets_at);
+  if (res.verdict !== 'GO' && wreset !== '?' && wreset !== minIso(res.resets_at)) p.push(`wreset=${wreset}`);
+  p.push(`wait=${num1(res.wait_min)}`);
   if (ctx !== undefined) p.push(ctx ? `ctx=${ctx.k}k turns=${ctx.turns ?? '?'}` : 'ctx=?');
   p.push(`kill=${res.kill_workers ? 1 : 0}`, `now=${now.slice(0, 16)}Z`);
   if (res.slept_min > 0) p.push(`slept=${res.slept_min}`);

@@ -22,14 +22,14 @@ Read by the controller only, with `core.md`, `replies.md` and `workflow.md`. A b
 - No `/loop`, scheduled tasks or check-ins on a session with a large context: each one resends the full context.
 
 ## 2. Automatic wait
-The user can start a run at any time. If the gate says no, the run waits for the window to reset, then starts itself.
-The gate reads the plan limits from the statusline snapshots, which refresh without model turns:
+A run can start at any time. If the gate says no, it waits for the window to reset, then starts itself.
+The gate reads the plan limits from the statusline snapshots, refreshed without model turns:
 `node "<root>/scripts/usage-gate.mjs" --path <p> --action <orch|worker|opus> [--wait] [--max-wait-min <n>] --event <e> --log orchestration/usage-log.jsonl`
 (`<e>` as for the tick, `core.md` §3: `wait` with `--wait`, `spawn:<agent type>` at the run start.)
 It prints one JSON line with `verdict`, `reason`, `hint`, `resets_at`, `wait_min`, `kill_workers`, `headless` and `now`; with `--brief`
 it prints the one-line form instead (`core.md` §3).
 - 5h: start only while usage is below `fiveHour.<p>.<action>`; `STOP` at or above `fiveHour.<p>.stop`.
-- Weekly: no start at or above `weekly.start`; `STOP` at or above `weekly.stop`.
+- Weekly: no new work package at or above `weekly.start`; `STOP` at or above `weekly.stop`.
 - `gate.enabled` off: no gate; `gate.fiveHour.enabled` off: no 5h checks.
 - Tick (`core.md` §3) with `--action orch` before the first spawn and before every sub-orchestrator spawn, unless
   `core.md` §3 lets you skip it.
