@@ -68,9 +68,11 @@ polling loop) if you want a grunt to take them; the sub-orchestrator decides wha
 ## Minor review findings
 
 A review that finds only minor issues starts no fix agent of its own. The sub-orchestrator adds the findings to the
-next task brief of the work package. After the last task it fixes the few-line ones itself and runs the tests; the
-rest end up as one line `CARRIED MINORS: <ids>` in the status file and in its reply. A security-relevant minor is
-always fixed through the fix loop.
+next task brief of the work package that has not been dispatched yet, and keeps them in its handoff until then. After
+the last task it fixes the few-line ones itself and runs the tests; the rest, and any fix it was not allowed to make,
+end up as one line `CARRIED MINORS: HANDOFF-<wp>-review<n>.md <finding numbers>` in the status file and in its reply.
+The line names the review's handoff file, so whoever picks the findings up can read them there. A security-relevant
+minor always goes through the fix loop.
 
 When you write the next brief of the same work stream, look for a `CARRIED MINORS:` line in the status file and fold
 those findings into the brief's first task. In a queue the controller passes the line on to the next entry's

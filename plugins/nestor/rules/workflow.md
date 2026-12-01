@@ -8,17 +8,16 @@ hand over through files (brief, handoff, status file), never chat history. **Out
 don't echo files, diffs or code; reports go to files, replies at most 15 lines; task detail goes in briefs.
 
 ## 2. The loop
-- **Plan.** Read the spec and the existing code. Break the work into atomic tasks that can each be checked on their
-  own: one function or file section, one endpoint, one view. Size each task to finish well inside `worker.stopTurns`.
+- **Plan.** Break the work into atomic tasks that can each be checked on their own: one function or file section,
+  one endpoint, one view. Size each task to finish well inside `worker.stopTurns`.
 - **Brief.** One self-contained brief file per task: the goal, the interfaces it uses, the files it may touch,
   acceptance tests, and explicit boundaries. Give the agent absolute paths of brief, handoff and shared rules file,
   the brief's constraints and only the interfaces it uses; no summaries of earlier tasks, plans or diffs.
-- **Dispatch.** Pick model and effort from §3, within the pathway limits of `core.md` §2, and only on a `GO` tick that
-  `core.md` §3 still lets you rely on.
+- **Dispatch.** Pick model and effort from §3, within `core.md` §2, on a `GO` tick `core.md` §3 lets you rely on.
 - **Implement.** The worker writes the code, runs the tests, commits and writes its report into its handoff file,
   `<project>/orchestration/HANDOFF-<wp>-<task>.md` (a reviewer: `HANDOFF-<wp>-review<n>.md`). At `worker.stopTurns`
-  turns, or earlier if its context nears autocompact, it stops, writes the handoff (done, open, next step) and reports.
-  A fresh agent takes over from the handoff, never the old one resumed.
+  turns, or earlier if its context nears autocompact, it stops, writes the handoff (done, open, next step) and reports;
+  a fresh agent takes over.
 - **Worker rules**, for agent types that never see these files: put them into the run's shared rules file
   (`<project>/orchestration/rules.md`): the stop with handoff, replies at most 15 lines, filtered test output and the
   command rule; put the command rule into every worker and reviewer brief as well. The command rule: each
@@ -31,13 +30,14 @@ don't echo files, diffs or code; reports go to files, replies at most 15 lines; 
   allow rule). Read only the part of a file or log you need. A browser only for what only a browser shows, text
   extraction over screenshots.
 - **Review.** Per task or bundle (`core.md` §2); re-reviews as in §3.
-- **Minors.** Only minor findings: no fix dispatch; add them to the next task brief. None left: fix few-line ones
-  yourself, tests after; the rest as `CARRIED MINORS: <ids>` into status file and reply. A security minor, or
-  `Minors: fix` in the brief: fix loop.
+- **Minors.** Only minor findings: no fix dispatch; add them to the next undispatched task brief (until then, in
+  the handoff). No task left: fix few-line ones yourself, tests after (denied: carry it); carry the rest as
+  `CARRIED MINORS: HANDOFF-<wp>-review<n>.md <finding numbers>` in status file and reply. A security minor goes to
+  the fix loop; with `Minors: fix` in the brief, all do.
 - **Fix loop.** Send the exact error to a fix dispatch. At fix round 3, not later, escalate one tier up (Sonnet to
   Opus, or medium to high effort). At fix round 4, return `BLOCKED`. Split a final-review fix wave per finding
   group: minors to Sonnet, security to Opus.
-- **Record.** A line in the project's own status file at every merge.
+- **Record.** A line in the project's status file at every merge.
 - **Closing steps**, before `WP-DONE` only: send `rules.md`'s `## Closing steps` and the brief's `Closing:` as one
   task to `general-purpose`, Sonnet, low effort, with WP code, merges and handoff path; never the grunt or
   `nestor:worker`. A failed step is an open point in handoff and reply; the return word stands.

@@ -168,6 +168,8 @@ test('start-up bytes: a sub-orchestrator without a grunt reads at most 14k, the 
 
 test('a queue adds only queue.md: one-brief start-up bytes are not touched by it', () => {
   const q = bytes(readRule('queue.md'));
+  // state of 0.3.0 (31a7c84): a queue controller with a grunt read 33 221 bytes
+  assert.ok(startup('controller', true, true) <= 33221, `queue controller ${startup('controller', true, true)}`);
   for (const g of [false, true]) assert.equal(startup('controller', g, true), startup('controller', g) + q);
   assert.ok(!READERS.suborch.queue, 'a sub-orchestrator never reads the queue rules');
 });
@@ -303,11 +305,12 @@ test('minor-only reviews get no fix dispatch: next task, own few-line fix, or CA
   const line = readRule('workflow.md').split(/\n(?=- \*\*)/).find((b) => b.startsWith('- **Minors.**'));
   assert.ok(line, 'workflow.md has a Minors bullet');
   assert.match(line, /no fix dispatch/);
-  assert.match(line, /next task brief/);
-  assert.match(line, /few-line ones\s+yourself, tests after/);
-  assert.match(line, /`CARRIED MINORS: <ids>` into status file and reply/);
-  assert.match(line, /security minor, or\s+`Minors: fix` in the brief: fix loop/);
-  assert.match(readRule('queue.md'), /`CARRIED MINORS:` line in the report goes into the\s+next entry's spawn prompt/);
+  assert.match(line, /next undispatched task brief \(until then, in\s+the handoff\)/);
+  assert.match(line, /No task left: fix few-line ones yourself, tests after \(denied: carry it\)/);
+  assert.match(line, /`CARRIED MINORS: HANDOFF-<wp>-review<n>\.md <finding numbers>` in status file and reply/);
+  assert.match(line, /A security minor goes to\s+the fix loop; with `Minors: fix` in the brief, all do/);
+  assert.match(readRule('queue.md'), /`CARRIED MINORS:` line goes into the next spawn\s+prompt, after `NESTOR-CONFIG`/);
   const doc = fs.readFileSync(path.join(ROOT, 'docs', 'writing-briefs.md'), 'utf8');
-  for (const s of ['`Minors: fix`', '`CARRIED MINORS: <ids>`']) assert.ok(doc.includes(s), s);
+  for (const s of ['`Minors: fix`', '`CARRIED MINORS: HANDOFF-<wp>-review<n>.md <finding numbers>`'])
+    assert.ok(doc.includes(s), s);
 });

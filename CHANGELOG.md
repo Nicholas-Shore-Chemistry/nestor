@@ -17,11 +17,13 @@
   positive and its error is below 50 % of the value (`weights.fitted`, `cache_read_se`, `read_weight_fit`); otherwise
   0.1 stays with a note. `--price-weights` gives the old output (#44).
 - Minor review findings: a review with only minor findings starts no fix agent (`workflow.md` §2, **Minors**).
-  The findings go into the next task brief of the work package; after the last task the sub-orchestrator fixes the
-  few-line ones itself, the rest become `CARRIED MINORS: <ids>` in the status file and its reply, and a queue passes
-  that line to the next entry. A security minor or `Minors: fix` in the brief header keeps the fix loop. Start-up
-  bytes 3 lower for each role (sub-orchestrator 13 964, controller 30 747): the Review bullet points to the model
-  table instead of repeating it, and shorter wording in `workflow.md` §1 (#44).
+  The findings go into the next undispatched task brief of the work package (in the handoff until then); after the
+  last task the sub-orchestrator fixes the few-line ones itself, the rest become
+  `CARRIED MINORS: HANDOFF-<wp>-review<n>.md <finding numbers>` in the status file and its reply, and a queue passes
+  that line to the next entry. A security minor keeps the fix loop, and so do all minors with `Minors: fix` in the
+  brief header. Start-up bytes 3 lower for the sub-orchestrator (13 964) and the controller (30 747), unchanged for a
+  queue run (33 221, now an upper bound in the tests): shorter wording in `workflow.md` and `queue.md`, and the
+  Review bullet points to the model table instead of repeating it (#44).
 
 ## 0.3.0
 
