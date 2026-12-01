@@ -157,7 +157,8 @@ test('length limits', () => {
 
 // Before the rules were split by role, every sub-orchestrator and the controller read 30.7k bytes at start-up.
 const BEFORE = { suborch: 30741, controller: 30805 };
-const startup = (role, withGrunt) => readerTexts(role, withGrunt).reduce((n, [, t]) => n + bytes(t), 0);
+const startup = (role, withGrunt, withQueue) =>
+  readerTexts(role, withGrunt, withQueue).reduce((n, [, t]) => n + bytes(t), 0);
 
 test('start-up bytes: a sub-orchestrator without a grunt reads at most 14k, the controller no more than before', () => {
   assert.ok(startup('suborch', false) <= 14000, `sub-orchestrator ${startup('suborch', false)}`);
@@ -165,11 +166,32 @@ test('start-up bytes: a sub-orchestrator without a grunt reads at most 14k, the 
   assert.ok(startup('controller', true) <= BEFORE.controller, `controller ${startup('controller', true)}`);
 });
 
+test('a queue adds only queue.md: one-brief start-up bytes are not touched by it', () => {
+  const q = bytes(readRule('queue.md'));
+  for (const g of [false, true]) assert.equal(startup('controller', g, true), startup('controller', g) + q);
+  assert.ok(!READERS.suborch.queue, 'a sub-orchestrator never reads the queue rules');
+});
+
+test('queue.md: short, the stop rule, the context cap, links to controller §2/§3 instead of restating them', () => {
+  const q = R['queue.md'];
+  assert.ok(lineCount(q) <= 40, `queue.md has ${lineCount(q)} lines`);
+  assert.match(q, /^Read by the controller only, and only when the run's argument is a queue file\./m);
+  assert.match(q, /`# NestOr queue`/);
+  assert.match(q, /Any return word other than `WP-DONE` stops the queue/);
+  assert.match(q, /Never skip an entry/);
+  assert.match(q, /naming the queue file and the entry/);
+  assert.match(q, /`context\.controllerK`/);
+  assert.match(q, /`controller\.md` §2/);
+  // the wait itself lives in controller.md: no gate command, no keep-warm mechanics here
+  assert.doesNotMatch(q, /usage-gate\.mjs|--max-wait-min|KEEPWARM/);
+  assert.match(controller, /One controller session per work package, or per queue \(`queue\.md`\)/);
+});
+
 test('each orchestrator body names exactly the rules files its role reads', () => {
   for (const [role, r] of Object.entries(READERS)) {
     const [[, body]] = readerTexts(role, false);
     const named = [...body.matchAll(/\$\{CLAUDE_PLUGIN_ROOT\}\/rules\/([\w-]+\.md)/g)].map((m) => m[1]);
-    assert.deepEqual([...new Set(named)].sort(), [...r.always, ...r.grunt].sort(), role);
+    assert.deepEqual([...new Set(named)].sort(), [...r.always, ...r.grunt, ...(r.queue ?? [])].sort(), role);
   }
 });
 
@@ -191,7 +213,7 @@ test('the timer rule and the command rule live in one place per reader', () => {
 
 // ---- Section references ----
 
-const REF_FILES = ['core', 'workflow', 'controller', 'replies', 'grunt-use'];
+const REF_FILES = ['core', 'workflow', 'controller', 'replies', 'grunt-use', 'queue'];
 const FILE_MENTION = new RegExp(`\\b(${REF_FILES.join('|')})(?:\\.md)?\\b`, 'g');
 
 /** Section numbers that are headings of `name`: "## 4. ..." gives "4", "### 4.1 ..." gives "4.1". */

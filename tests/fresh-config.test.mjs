@@ -88,12 +88,13 @@ test('the run skill says the gate creates orchestration/ and grants writes to na
   const run = fs.readFileSync(path.join(PLUGIN, 'skills', 'run', 'SKILL.md'), 'utf8');
   assert.match(run, /The script creates `orchestration\/` if it is missing/);
   const line = /^allowed-tools: (.*)$/m.exec(run)[1];
-  for (const g of GRANTS) assert.ok(line.includes(g), g);
+  for (const g of [...GRANTS, 'Edit(./orchestration/QUEUE*.md)']) assert.ok(line.includes(g), g);
+  assert.ok(!line.includes('Write(./orchestration/QUEUE'), 'the controller only ticks a queue file');
   assert.ok(!/orchestration\/\*/.test(line), 'no folder-wide grant');
 });
 
 test('no plugin text tells an agent to write an orchestration/ file outside the grant', () => {
-  const ok = /^orchestration\/(HANDOFF-[^/]*\.md|STATUS\.md|rules\.md|usage-log\.jsonl|)$/;
+  const ok = /^orchestration\/(HANDOFF-[^/]*\.md|QUEUE[^/]*\.md|STATUS\.md|rules\.md|usage-log\.jsonl|)$/;
   const found = [];
   for (const f of files) {
     const t = fs.readFileSync(path.join(PLUGIN, f), 'utf8');

@@ -27,6 +27,8 @@ test('run skill pre-approves only named scripts', () => {
     'Write(./orchestration/STATUS.md)',
     'Edit(./orchestration/rules.md)',
     'Write(./orchestration/rules.md)',
+    // the controller ticks queue entries; it never creates a queue file
+    'Edit(./orchestration/QUEUE*.md)',
   ]);
   assert.equal(bash.length, 5);
 });
@@ -36,7 +38,7 @@ test('every file grant of every skill is scoped: the rules read, and orchestrati
   for (const n of fs.readdirSync(path.join(PLUGIN, 'skills'))) {
     for (const t of splitTools(loadSkill(n).front['allowed-tools'])) {
       if (!/^(Read|Edit|Write|Glob|Grep|NotebookEdit)\b/.test(t)) continue;
-      if (n === 'run' && ['Edit(./orchestration/HANDOFF-*.md)', 'Write(./orchestration/HANDOFF-*.md)', 'Edit(./orchestration/STATUS.md)', 'Write(./orchestration/STATUS.md)', 'Edit(./orchestration/rules.md)', 'Write(./orchestration/rules.md)'].includes(t)) continue;
+      if (n === 'run' && ['Edit(./orchestration/HANDOFF-*.md)', 'Write(./orchestration/HANDOFF-*.md)', 'Edit(./orchestration/STATUS.md)', 'Write(./orchestration/STATUS.md)', 'Edit(./orchestration/rules.md)', 'Write(./orchestration/rules.md)', 'Edit(./orchestration/QUEUE*.md)'].includes(t)) continue;
       assert.equal(t, allowed, `${n}: ${t}`);
       assert.ok(!t.includes('..') && !t.includes('**'), `${n}: ${t} is broad`);
     }
@@ -66,7 +68,7 @@ test('every plugin path an agent or skill names is an existing script or a rules
 });
 
 test('rules/ holds exactly the rules files the readers load, nothing else the grant would open', () => {
-  const named = new Set(Object.values(READERS).flatMap((r) => [...r.always, ...r.grunt]));
+  const named = new Set(Object.values(READERS).flatMap((r) => [...r.always, ...r.grunt, ...(r.queue ?? [])]));
   assert.deepEqual(fs.readdirSync(path.join(PLUGIN, 'rules')).sort(), [...named, ...ON_DEMAND].sort());
 });
 

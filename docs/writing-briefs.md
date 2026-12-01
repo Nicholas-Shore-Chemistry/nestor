@@ -7,6 +7,8 @@ alone: assume no memory of earlier work and no chat history. You start a run wit
 
 1. A header box for the sub-orchestrator. The pathway (`Pathway: slow` or `Pathway: fast`), the model and effort
    for each kind of agent, and where a review is wanted. Add `Grunt: off` here if this run should not use a grunt.
+   Name the work package here too. Keep the box within the brief's first 20 lines: the controller reads only those
+   and leaves the rest to the sub-orchestrator.
 2. Goal. One or two sentences: what exists when the work is done.
 3. Why. The reason, so that a worker can make a sensible call on a detail the brief did not foresee.
 4. Spec. Where the requirements live, as paths, with the sections that apply. Don't paste whole documents.
@@ -115,6 +117,41 @@ and the handoff path. It runs them only on `WP-DONE`, never on `ROTATE`, `WAIT`,
   and you take it from there. There is no fix loop for closing steps.
 
 The docs of the tool you report to may give a ready snippet for the project rules file.
+
+## Queuing briefs
+
+A queue file runs several briefs in one go: `/nestor:run orchestration/QUEUE.md`. It must sit in
+`<project>/orchestration/` with a name that starts with `QUEUE` (`QUEUE.md`, `QUEUE-build.md`): the run skill
+pre-approves `Edit` on those names only, so the controller can tick entries. You write the file; the controller only
+ticks it.
+
+```
+# NestOr queue
+
+- [ ] orchestration/BRIEF-B1-skeleton.md
+- [ ] orchestration/BRIEF-B2-store.md
+- [ ] orchestration/BRIEF-B3-bridge.md
+```
+
+- **Format.** The first line is exactly `# NestOr queue`; that is how the controller tells a queue from a brief. One
+  entry per line, `- [ ] <brief path>`. Other lines are notes and are skipped.
+- **Order.** Entries run top to bottom, one at a time. A brief may rely on the briefs above it being merged. Give
+  every brief its own branch and say which branch it starts from, so that its workers can `git merge --ff-only` the
+  earlier work as in a single run.
+- **Ticks.** When a brief returns `WP-DONE` the controller changes its entry to `- [x] <brief path> (<date>)` and adds
+  one line to `STATUS.md`. If the gate says no between two briefs, the controller waits for the reset as it does
+  inside a brief, so a queue can run over several 5-hour windows unattended.
+- **Stop rule.** Any other return word (`BLOCKED`, `LIMIT`, a gate `TIMEOUT`, a denied spawn, a denied edit of the
+  queue file) stops the queue. The controller never skips an entry. It writes a resume point naming the queue and
+  the entry, tells you and ends. Fix the cause, then start `/nestor:run <queue>` again.
+- **Fresh sessions.** A session can't clear its own context. When the controller's context reaches
+  `context.controllerK` between two briefs, it writes a resume point and ends. Start `/nestor:run <queue>` in a new
+  session; it goes on at the first unticked entry.
+- **Unattended.** The run skill's grants may not hold in the controller's later turns, so an interactive session
+  can stop at a permission prompt for the queue or `STATUS.md`. For a run you leave alone, allow
+  `Edit(./orchestration/QUEUE*.md)` and `Edit(./orchestration/STATUS.md)` in the project's `.claude/settings.json`.
+- **Headless.** A headless run doesn't wait (see the README), so a queue in `claude -p` stops with a resume point at
+  the first gate that isn't `GO`, as a single brief does.
 
 ## Example
 

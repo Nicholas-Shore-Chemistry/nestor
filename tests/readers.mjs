@@ -10,27 +10,29 @@ export const PLUGIN = path.join(ROOT, 'plugins', 'nestor');
 export const RULES = process.env.RULES_DIR || path.join(PLUGIN, 'rules');
 /** Rules files an orchestrator opens later, when a rule points to them: not part of the start-up bytes. */
 export const ON_DEMAND = ['reads.md'];
-export const RULE_FILES = ['core.md', 'workflow.md', 'controller.md', 'replies.md', 'grunt-use.md', 'reads.md'];
+export const RULE_FILES = ['core.md', 'workflow.md', 'controller.md', 'replies.md', 'grunt-use.md', 'reads.md', 'queue.md'];
 
 const norm = (t) => t.replace(/\r\n/g, '\n');
 export const readRule = (name) => norm(fs.readFileSync(path.join(RULES, name), 'utf8'));
 /** An agent or skill file without its frontmatter: what the agent gets as its prompt. */
 export const readBody = (rel) => norm(fs.readFileSync(path.join(PLUGIN, rel), 'utf8')).replace(/^---\n[\s\S]*?\n---\n/, '');
 
-// Start-up reading per orchestrator role: its prompt body, the rules it always reads, the rules it adds with a grunt.
+// Start-up reading per orchestrator role: its prompt body, the rules it always reads, the rules it adds with a grunt,
+// and (controller only) the rules it adds when the run's argument is a queue file.
 export const READERS = {
   suborch: { body: 'agents/nestor.md', always: ['core.md', 'workflow.md'], grunt: ['replies.md', 'grunt-use.md'] },
   controller: {
     body: 'skills/run/SKILL.md',
     always: ['core.md', 'controller.md', 'replies.md', 'workflow.md'],
     grunt: ['grunt-use.md'],
+    queue: ['queue.md'],
   },
 };
 
-/** Texts a role reads at start-up: [[name, text], ...]. */
-export function readerTexts(role, withGrunt) {
+/** Texts a role reads at start-up: [[name, text], ...]. A one-brief run never reads `queue`. */
+export function readerTexts(role, withGrunt, withQueue = false) {
   const r = READERS[role];
-  const files = withGrunt ? [...r.always, ...r.grunt] : r.always;
+  const files = [...r.always, ...(withGrunt ? r.grunt : []), ...(withQueue ? r.queue ?? [] : [])];
   return [[r.body, readBody(r.body)], ...files.map((f) => [f, readRule(f)])];
 }
 
