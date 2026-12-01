@@ -12,8 +12,8 @@ or code; reports go to files, replies at most 15 lines; task detail goes in brie
 - **Plan.** Read the spec and the existing code. Break the work into atomic tasks that can each be checked on their
   own: one function or file section, one endpoint, one view. Size each task to finish well inside `worker.stopTurns`.
 - **Brief.** One self-contained brief file per task: the goal, the interfaces it uses, the files it may touch,
-  acceptance tests, and explicit boundaries. Give the agent the brief path, the shared rules file, the brief's
-  constraints and only the interfaces it uses; no summaries of earlier tasks, whole plans or diffs in the prompt.
+  acceptance tests, and explicit boundaries. Give the agent absolute paths of brief, handoff and shared rules file,
+  the brief's constraints and only the interfaces it uses; no summaries of earlier tasks, plans or diffs.
 - **Dispatch.** Pick model and effort from §3, within the pathway limits of `core.md` §2, and only on a `GO` tick that
   `core.md` §3 still lets you rely on.
 - **Implement.** The worker writes the code, runs the tests, commits and writes its report into its handoff file,
@@ -25,7 +25,8 @@ or code; reports go to files, replies at most 15 lines; task detail goes in brie
   command rule; put the command rule into every worker and reviewer brief as well. The command rule: each
   command a single plain `node`, `git` or `sleep <n>` command, with no `&&`, `;`, pipes, heredocs, `$(...)`,
   redirections, `cd` or `VAR=value` prefixes; commit with `git commit -m '<summary>'`, one more `-m '<paragraph>'` per
-  paragraph, no `'` inside; write only your own handoff in `orchestration/`, never `rules.md`.
+  paragraph, no `'` inside; write only your own handoff, at its given path (folder missing: stop and report), never
+  `rules.md`.
 - **Verify with scripts first**: tests, linter and type check through Bash, verbose output filtered to failures (a
   dot reporter, the runner's own filter flags, or a file read in part; a pipe into `grep` or `tail` needs its own
   allow rule). Read only the part of a file or log you need. A browser only for what only a browser shows, text
@@ -54,7 +55,6 @@ Pick the cheapest seat that gets the task right the first time. **Lower effort b
 | Review of routine diffs; scoped re-review of a larger fix round | Sonnet | medium |
 | Re-review of a small fix | the orchestrator reads the diff | none |
 | Read-only search and exploration | Sonnet (Explore) or Haiku | low; summary back, not file dumps |
-| Fix-loop escalation at fix round 3 | one tier up | high |
 
 ## 4. Parallel work, commands and denials
 - Parallel work (`core.md` §2) saves wall clock time, not usage, and it raises the 5h peak.

@@ -21,7 +21,9 @@ project's `rules.md`, the grunt carries its own rules in its agent body.
 
 A run has three kinds of agent.
 
-- The controller is your main session. `/nestor:run <brief>` turns it into one.
+- The controller is your main session. `/nestor:run <brief>` turns it into one. It reads only the brief's header box
+  (its first 20 lines) for the pathway and the grunt switch; the sub-orchestrator reads the whole brief. Given a
+  queue file instead, it runs the listed briefs one after another (see "Queues" below).
 - The sub-orchestrator is `nestor:nestor`, an Opus agent that runs one work package. It dispatches workers and
   reviewers, waits for them, and hands back one of five words. Before `WP-DONE` it sends the project's or the brief's
   closing steps to one Sonnet `general-purpose` agent (see `writing-briefs.md`, "Closing steps").
@@ -206,8 +208,9 @@ grants hold in the skill's own turn and for agents started in it while they keep
 resumed agent may be denied. There is no bare `Read`, no bare `Bash` and no wildcard that leaves the plugin folder.
 
 It also allows `Edit` and `Write` on three names in `./orchestration/`, inside the folder where the run starts:
-`HANDOFF-*.md`, `STATUS.md` and `rules.md`. Those hold the handoffs, the status file and the run's shared rules. No
-other file is pre-approved, `CLAUDE.md` included. The gate writes its own log, `orchestration/usage-log.jsonl`.
+`HANDOFF-*.md`, `STATUS.md` and `rules.md`. Those hold the handoffs, the status file and the run's shared rules. For
+a queue it allows `Edit`, not `Write`, on `QUEUE*.md` there: the controller ticks entries but never creates a queue.
+No other file is pre-approved, `CLAUDE.md` included. The gate writes its own log, `orchestration/usage-log.jsonl`.
 
 Everything else needs your own allow rules. NestOr's own steps are single plain commands, its scripts, `git` or
 `sleep <n>`, with no `&&`, pipes, `cd` or `mkdir`. The scripts are already pre-approved by exact path, so you need
@@ -295,6 +298,27 @@ JSON error with a hint and exits with code 20.
 A sub-orchestrator finishes its step and hands back `ROTATE` at `context.subOrchSoftK`, and does so at once at
 `context.subOrchHardK`. The controller writes a resume point and ends its session at `context.controllerK`. A worker
 stops at `worker.stopTurns` turns and writes a handoff file.
+
+## Queues
+
+`/nestor:run <queue file>` runs a list of briefs in one controller session. The controller tells a queue from a brief
+by its first line, `# NestOr queue`, read with the same 20-line read it uses for a brief's header box, so no shell
+call is needed. Only then does it read `rules/queue.md`; a single-brief run never loads that file, so its start-up
+reading stays as it was.
+
+For each unticked entry it reads the header box, gates, spawns a fresh sub-orchestrator and handles the return words
+as in a single run. On `WP-DONE` it ticks the entry and adds a status line. A gate that says no between two entries is
+the ordinary wait, so the queue crosses window resets by itself. Every other outcome stops the queue with a resume
+point; nothing is skipped.
+
+The controller's context grows with each brief, and a session can't clear itself. Before each entry after the first,
+at or above `context.controllerK` (or with no reading), it writes the resume point and ends; `/nestor:run <queue>` in a
+fresh session goes on at the first unticked entry. Two habits keep the growth down: the header-only read of each
+brief, and reading only the end of `STATUS.md` before appending to it. In the pm-toolkit runs the controller started
+near 50k (system prompt and tools) and reached 64k to 95k by its first spawn. A brief added about 15k when it ran
+straight through and 30k to 50k when it waited on the gate. At the default cap of 150k that is two briefs per
+session if every one waits, five if none does. Format, branches and the stop rule for authors are in
+`writing-briefs.md`, "Queuing briefs".
 
 ## The cache window
 

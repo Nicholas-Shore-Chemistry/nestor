@@ -59,6 +59,11 @@ sub-orchestrator for the brief. If the gate says no, the run waits and starts it
 headless run (`claude -p`) doesn't wait: it writes its resume point, reports the verdict and stops. Set
 `NESTOR_HEADLESS_WAIT=1` to make it wait anyway.
 
+To run several briefs in a row, give the run a queue file instead of a brief: `/nestor:run orchestration/QUEUE.md`.
+It lists the briefs in run order; the controller runs them one after another, waits across window resets between
+them and stops at the first brief that doesn't finish. See "Queuing briefs" in
+[docs/writing-briefs.md](docs/writing-briefs.md).
+
 NestOr's own steps are single plain commands: its scripts, which the run pre-approves, `git` and `sleep`. The commands
 and edits your brief asks for need your own permission rules. Don't add `Bash(node:*)` for NestOr: it lets an agent run
 any code, and an interactive run doesn't need it. It does not cover a `-p` run's later turns (below) or a grunt's

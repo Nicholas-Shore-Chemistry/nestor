@@ -8,7 +8,7 @@ Read by the controller only, with `core.md`, `replies.md` and `workflow.md`. A b
   it (`core.md` §1). Take every number from these blocks.
 - Never set `subagentPromptCacheTtl` or `CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL`: either outranks the agent's own
   setting, giving every agent one cache lifetime. In usage overage the 1 h cache is ignored.
-- One controller session per work package. At its resume point, or when its context reaches `context.controllerK`,
+- One controller session per work package, or per queue (`queue.md`). At its resume point, or when its context reaches `context.controllerK`,
   write a resume point into the project's status file and end the session. The next session starts fresh from it.
 - A resume point holds what is merged, what is open, the next step, the rulings made, and the paths of brief, plan
   and status file. It must suffice with no chat history.

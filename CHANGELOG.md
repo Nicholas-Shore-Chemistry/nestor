@@ -2,6 +2,15 @@
 
 ## 0.3.0 (unreleased)
 
+- Brief queue: `/nestor:run` takes a queue file (`orchestration/QUEUE*.md`, first line `# NestOr queue`, one
+  `- [ ] <brief>` per line) and runs the briefs in order in one controller session, waiting across window resets
+  between them. Any return word but `WP-DONE` stops the queue with a resume point; at `context.controllerK` the
+  controller ends and a fresh `/nestor:run <queue>` goes on at the first unticked entry. Rules in the new
+  `rules/queue.md`, read only for a queue. The controller now reads only a brief's header box (first 20 lines), for a
+  single brief too (#39).
+- Worker prompts carry absolute paths for brief, handoff and shared rules file; a worker whose handoff folder is
+  missing stops and reports instead of writing elsewhere. A relative `orchestration/` path had let a worker resolve
+  it against the workspace root. Byte-neutral: the duplicate fix-loop row left the model table (`workflow.md` §2, §3).
 - Closing steps: admin work after a finished work package (a status update, a progress line) goes in a
   `## Closing steps` section of the project's `rules.md` or a brief's `Closing:` section. Before `WP-DONE` the
   sub-orchestrator sends it as one task to a Sonnet `general-purpose` agent; a failed step is an open point in the
