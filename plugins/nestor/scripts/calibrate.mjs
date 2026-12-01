@@ -457,6 +457,7 @@ export function fitReadWeight(intervals, messages, foreignTimes = [], { maxRelSe
   const res = { accepted: false, w_read: null, se: null, k_read: null, k_rest: null, k_read_se: null, k_rest_se: null, intervals: used.length, residual_pct: null, gram_det: null, note: null };
   const keep = (why) => ((res.note = `read weight not fitted, price weight ${WEIGHTS.cache_read} kept: ${why}`), res);
   if (!used.some((p) => p.read > 0)) return keep('no cache reads in the used intervals');
+  if (!used.some((p) => p.rest > 0)) return keep('no tokens besides cache reads in the used intervals');
   const ols = olsOrigin(used.map((p) => [p.read, p.rest]), used.map((p) => p.y));
   res.gram_det = r3(ols.gramDet);
   if (ols.collinear) return keep('cache reads and the rest grow in step in every interval (collinear)');
@@ -515,7 +516,7 @@ export function calibrate({ rows, agents, sessions, foreignTimes = [], now = Dat
   let rw = null;
   if (!priceWeights) {
     rw = fitReadWeight(intervals, withW(WEIGHTS.cache_read), foreignTimes);
-    if (rw.note) notes.push(rw.note);
+    if (rw.note && rw.intervals > 0) notes.push(rw.note); // no interval at all: the pct_per_mtok note says so
   }
   const weights = rw?.accepted
     ? { ...WEIGHTS, cache_read: rw.w_read, fitted: true, cache_read_se: rw.se, cache_read_price: WEIGHTS.cache_read }

@@ -535,3 +535,36 @@ test('CLI: --price-weights is accepted and skips the read-weight fit', () => {
   assert.equal(d.json.read_weight_fit.accepted, false);
   assert.equal(d.json.pct_per_mtok, 10);
 });
+
+test('fitReadWeight: the error matches a hand-computed delta method on correlated columns', () => {
+  // Independent 2x2 solution: k = (XᵀX)⁻¹ Xᵀy, cov = σ² (XᵀX)⁻¹, var(w) = w² (vr/kr² + vs/ks² − 2c/(kr·ks)).
+  const { ivs, msgs } = synthRead(12, {
+    read: (i) => 4 + i + (i % 3),
+    rest: (i) => 0.5 + 0.1 * i + 0.4 * ((i * 5) % 3),
+    noise: (i) => [0.4, -0.3, 0.1, -0.5, 0.2, 0.3, -0.2, -0.4, 0.5, 0.1, -0.1, -0.2][i],
+  });
+  const X = msgs.map((m) => [m.read / 1e6, m.rest / 1e6]);
+  const y = ivs.map((v) => v.dpct);
+  const s = (f) => X.reduce((t, r, i) => t + f(r, i), 0);
+  const a = s((r) => r[0] * r[0]), b = s((r) => r[0] * r[1]), d = s((r) => r[1] * r[1]);
+  const det = a * d - b * b;
+  const inv = [[d / det, -b / det], [-b / det, a / det]];
+  const xy = [s((r, i) => r[0] * y[i]), s((r, i) => r[1] * y[i])];
+  const kr = inv[0][0] * xy[0] + inv[0][1] * xy[1], ks = inv[1][0] * xy[0] + inv[1][1] * xy[1];
+  const sig2 = s((r, i) => (y[i] - kr * r[0] - ks * r[1]) ** 2) / (X.length - 2);
+  const [vr, c, vs] = [sig2 * inv[0][0], sig2 * inv[0][1], sig2 * inv[1][1]];
+  const w = kr / ks;
+  const se = w * Math.sqrt(vr / kr ** 2 + vs / ks ** 2 - (2 * c) / (kr * ks));
+  const seWrongSign = w * Math.sqrt(vr / kr ** 2 + vs / ks ** 2 + (2 * c) / (kr * ks));
+  assert.ok(Math.abs(se - seWrongSign) > 1e-3, 'design must make the covariance term matter');
+  const f = fitReadWeight(ivs, msgs, [], { maxRelSe: 10 });
+  assert.equal(f.w_read, Math.round(w * 1e4) / 1e4);
+  assert.equal(f.se, Math.round(se * 1e4) / 1e4);
+});
+
+test('fitReadWeight: reads without any other tokens get their own note; no interval adds no read note', () => {
+  const only = synthRead(35, { read: (i) => 1 + (i % 4), rest: () => 0 });
+  assert.match(fitReadWeight(only.ivs, only.msgs, []).note, /no tokens besides cache reads/);
+  const c = calibrate({ rows: [], agents: [], sessions: ['S'] });
+  assert.ok(!c.notes.some((n) => /read weight/.test(n)), c.notes.join('; '));
+});
