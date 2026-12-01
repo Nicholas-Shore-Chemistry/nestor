@@ -11,6 +11,9 @@ import {
   inferType,
   buildIntervals,
   fitRate,
+  fitRateByModel,
+  burnStats,
+  familyOf,
   median,
   p90,
   readingsFrom,
@@ -171,6 +174,16 @@ test('CLI on the fixture reproduces the hand-computed calibration', () => {
   assert.deepEqual(c.burn_pct.worker, { n: 1, median: 0.535, p90: 0.535 });
   assert.deepEqual(c.burn_pct.grunt, { n: 1, median: 0.05, p90: 0.05 });
   assert.deepEqual(c.burn_pct.opus, { n: 0, median: null, p90: null });
+  assert.deepEqual(c.pct_per_mtok_by_model, { opus: null, sonnet: null, haiku: null });
+  assert.deepEqual(c.pct_per_mtok_se, { opus: null, sonnet: null, haiku: null });
+  assert.deepEqual(c.model_fit, {
+    fitted: [],
+    intervals: { opus: 2, sonnet: 1, haiku: 0 },
+    min_intervals: 30,
+    residual_pct: null,
+    gram_det: null,
+    collinear: false,
+  });
   const so = c.agents.find((g) => g.type === 'nestor:nestor');
   assert.deepEqual(so, {
     type: 'nestor:nestor',
@@ -218,4 +231,102 @@ test('default write goes to <config>/nestor/calibration.json; bad args and a mis
   assert.equal(run(base, []).code, 2);
   assert.equal(run(base, ['--log', path.join(base, 'nope.jsonl')]).json.error, 'log_not_found');
   assert.equal(run(base, ['--log', log, '--session-id', '../x']).code, 2);
+});
+
+// Synthetic intervals [10i, 10i+10] with one Opus and one Sonnet message each; dpct from known coefficients.
+function synth(n, { kOpus = 12, kSonnet = 6, opusMtok, sonnetMtok, noise = () => 0, extra = () => [] }) {
+  const ivs = [];
+  const msgs = [];
+  for (let i = 0; i < n; i++) {
+    const o = opusMtok(i), so = sonnetMtok(i);
+    msgs.push({ t: 10 * i + 3, w: o * 1e6, fam: 'opus' }, { t: 10 * i + 6, w: so * 1e6, fam: 'sonnet' });
+    const more = extra(i);
+    msgs.push(...more.map((m) => ({ ...m, t: 10 * i + 8 })));
+    const rest = more.reduce((s, m) => s + m.w / 1e6, 0);
+    ivs.push({ from: 10 * i, to: 10 * i + 10, dpct: kOpus * o + kSonnet * so + 7 * rest + noise(i) });
+  }
+  return { ivs, msgs };
+}
+
+test('familyOf: opus, sonnet, haiku from the model id, else null', () => {
+  assert.equal(familyOf('claude-opus-5-5'), 'opus');
+  assert.equal(familyOf('claude-sonnet-5-5'), 'sonnet');
+  assert.equal(familyOf('claude-haiku-5-5'), 'haiku');
+  assert.equal(familyOf('<synthetic>'), null);
+  assert.equal(familyOf(null), null);
+});
+
+test('fitRateByModel recovers known per-family coefficients, with standard errors', () => {
+  // Opus and Sonnet volumes vary independently; noise ±0.5 points.
+  const { ivs, msgs } = synth(40, {
+    opusMtok: (i) => 0.1 + ((i * 7) % 11) / 20,
+    sonnetMtok: (i) => 0.2 + ((i * 5) % 13) / 15,
+    noise: (i) => (i % 2 ? 0.5 : -0.5),
+  });
+  const f = fitRateByModel(ivs, msgs, [], { kBlend: 8 });
+  assert.deepEqual(f.fitted, ['opus', 'sonnet']);
+  assert.equal(f.collinear, false);
+  assert.ok(Math.abs(f.k.opus - 12) < 1, `opus ${f.k.opus}`);
+  assert.ok(Math.abs(f.k.sonnet - 6) < 1, `sonnet ${f.k.sonnet}`);
+  assert.ok(f.se.opus > 0 && f.se.opus < 1, `se opus ${f.se.opus}`);
+  assert.ok(f.se.sonnet > 0 && f.se.sonnet < 1, `se sonnet ${f.se.sonnet}`);
+  assert.equal(f.k.haiku, null);
+  assert.equal(f.se.haiku, null);
+  assert.deepEqual(f.intervals, { opus: 40, sonnet: 40, haiku: 0 });
+  // Without noise: exact, zero error.
+  const exact = synth(35, { opusMtok: (i) => 0.1 + (i % 4) / 10, sonnetMtok: (i) => 0.3 + (i % 7) / 10 });
+  const e = fitRateByModel(exact.ivs, exact.msgs, [], { kBlend: 8 });
+  assert.equal(e.k.opus, 12);
+  assert.equal(e.k.sonnet, 6);
+  assert.equal(e.se.opus, 0);
+  assert.equal(e.residual_pct, 0);
+});
+
+test('fitRateByModel: a family below the interval minimum is priced at the blended rate', () => {
+  // Haiku in 5 intervals only, at 7 %/Mtok = kBlend: it moves to the left side, Opus and Sonnet stay exact.
+  const { ivs, msgs } = synth(35, {
+    opusMtok: (i) => 0.1 + (i % 4) / 10,
+    sonnetMtok: (i) => 0.3 + (i % 7) / 10,
+    extra: (i) => (i < 5 ? [{ w: 0.2e6, fam: 'haiku' }] : []),
+  });
+  const f = fitRateByModel(ivs, msgs, [], { kBlend: 7 });
+  assert.deepEqual(f.fitted, ['opus', 'sonnet']);
+  assert.equal(f.intervals.haiku, 5);
+  assert.equal(f.k.haiku, null);
+  assert.equal(f.k.opus, 12);
+  assert.equal(f.k.sonnet, 6);
+});
+
+test('fitRateByModel: the same Opus share in every interval is collinear: note, no fit', () => {
+  const { ivs, msgs } = synth(40, { opusMtok: (i) => 0.1 * (1 + (i % 5)), sonnetMtok: (i) => 0.3 * (1 + (i % 5)) });
+  const f = fitRateByModel(ivs, msgs, [], { kBlend: 8 });
+  assert.equal(f.collinear, true);
+  assert.deepEqual(f.fitted, []);
+  assert.deepEqual(f.k, { opus: null, sonnet: null, haiku: null });
+  assert.match(f.note, /opus and sonnet .*collinear/);
+  assert.ok(f.gram_det < 0.02);
+});
+
+test('fitRateByModel: too few intervals gives null for every family', () => {
+  const { ivs, msgs } = synth(29, { opusMtok: (i) => 0.1 + (i % 4) / 10, sonnetMtok: (i) => 0.3 + (i % 7) / 10 });
+  const f = fitRateByModel(ivs, msgs, [], { kBlend: 8 });
+  assert.deepEqual(f.fitted, []);
+  assert.deepEqual(f.k, { opus: null, sonnet: null, haiku: null });
+  assert.deepEqual(f.intervals, { opus: 29, sonnet: 29, haiku: 0 });
+  assert.equal(f.note, null);
+  // With a lower minimum the same data fits.
+  assert.equal(fitRateByModel(ivs, msgs, [], { kBlend: 8, minIntervals: 20 }).k.opus, 12);
+});
+
+test('burnStats: an agent uses its family coefficient when fitted, else the blended one', () => {
+  const stats = [
+    { type: 'nestor:nestor', model: 'claude-opus-5-5', weighted: 1e6, finished: true },
+    { type: 'general-purpose', model: 'claude-sonnet-5-5', weighted: 1e6, finished: true },
+    { type: 'nestor:grunt', model: 'claude-haiku-5-5', weighted: 1e6, finished: true },
+  ];
+  const b = burnStats(stats, 8, { opus: 12, sonnet: 6, haiku: null });
+  assert.equal(b.sub_orchestrator.median, 12);
+  assert.equal(b.worker.median, 6);
+  assert.equal(b.grunt.median, 8);
+  assert.equal(burnStats(stats, 8).worker.median, 8);
 });

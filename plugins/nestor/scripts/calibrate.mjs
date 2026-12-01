@@ -15,7 +15,12 @@
 //   intervals between log readings inside one 5h window. Readings are whole percents, so an interval spans at
 //   least MIN_POINTS points. Intervals are dropped when another session's snapshot was updated inside them
 //   (another session spent usage) or when the run's sessions spent nothing in them. residual_pct is the RMS error.
-// - burn_pct: percent of the 5h window per finished sub-orchestrator, worker, Opus agent and grunt (median, p90).
+// - pct_per_mtok_by_model: the same fit with one coefficient per model family (opus, sonnet, haiku) that has tokens
+//   in at least MIN_MODEL_INTERVALS used intervals; other families' tokens are priced at the blended rate. null where
+//   not fitted, or for all when the families' shares are nearly the same in every interval (collinear: a note).
+//   pct_per_mtok_se: their standard errors. model_fit: intervals per family, residual, collinearity.
+// - burn_pct: percent of the 5h window per finished sub-orchestrator, worker, Opus agent and grunt (median, p90),
+//   each agent at its own family's coefficient when fitted, else at the blended one.
 // - samples, first_at, last_at, notes.
 // Writes the same JSON to <config>/nestor/calibration.json unless --no-write or --out; a denied write is a note.
 // Exit 0 with a result (even an empty one), 2 on bad arguments or an unreadable log.
@@ -27,6 +32,14 @@ import { resolveConfigDir, snapshotDir } from './lib/config-dir.mjs';
 /** Weights relative to one uncached input token (API price ratios). */
 export const WEIGHTS = { input: 1, cache_read: 0.1, cache_write_5m: 1.25, cache_write_1h: 2, output: 5 };
 export const MIN_POINTS = 3;
+/** A family gets its own coefficient only with tokens in at least this many used intervals. */
+export const MIN_MODEL_INTERVALS = 30;
+export const FAMILIES = ['opus', 'sonnet', 'haiku'];
+/**
+ * Below this determinant of the column-normalised Gram matrix the families are treated as collinear (for two
+ * families: cosine between their token columns above about 0.99).
+ */
+export const COLLINEAR_DET = 0.02;
 const WINDOW_SLACK_MS = 5 * 60_000;
 const SAFE_ID = /^[A-Za-z0-9._-]+$/;
 
@@ -148,6 +161,9 @@ export function loadSession(configDir, sessionId) {
   return agents;
 }
 
+/** Model family from a model id: 'opus', 'sonnet', 'haiku', else null. */
+export const familyOf = (model) => FAMILIES.find((f) => new RegExp(f, 'i').test(model ?? '')) ?? null;
+
 const ttlOf = (type) => (typeof type === 'string' && type.startsWith('nestor:') ? '1h' : '5m');
 
 /** Per-agent facts: start-up, cache share, growth per turn, turns, weighted total, model. null without messages. */
@@ -256,11 +272,8 @@ export function foreignSnapshotTimes(dir, sessions) {
   return out;
 }
 
-/**
- * Least squares through the origin: dpct ≈ k · mtok. `messages` are { t, w } (weighted tokens at time t).
- * Returns { pct_per_mtok, residual_pct, used, dropped }.
- */
-export function fitRate(intervals, messages, foreignTimes = []) {
+/** Intervals the fit can use, each with the weighted tokens per family (`fam` on a message; null = unknown). */
+function selectIntervals(intervals, messages, foreignTimes) {
   const used = [];
   const dropped = { other_session: 0, no_tokens: 0 };
   for (const iv of intervals) {
@@ -268,17 +281,116 @@ export function fitRate(intervals, messages, foreignTimes = []) {
       dropped.other_session++;
       continue;
     }
-    const w = messages.reduce((s, m) => (m.t > iv.from && m.t <= iv.to ? s + m.w : s), 0);
+    const by = {};
+    let w = 0;
+    for (const m of messages) {
+      if (!(m.t > iv.from && m.t <= iv.to)) continue;
+      w += m.w;
+      const f = m.fam ?? 'other';
+      by[f] = (by[f] ?? 0) + m.w / 1e6;
+    }
     if (w <= 0) {
       dropped.no_tokens++;
       continue;
     }
-    used.push({ x: w / 1e6, y: iv.dpct });
+    used.push({ x: w / 1e6, y: iv.dpct, by });
   }
+  return { used, dropped };
+}
+
+/**
+ * Least squares through the origin: dpct ≈ k · mtok. `messages` are { t, w } (weighted tokens at time t).
+ * Returns { pct_per_mtok, residual_pct, used, dropped }.
+ */
+export function fitRate(intervals, messages, foreignTimes = []) {
+  const { used, dropped } = selectIntervals(intervals, messages, foreignTimes);
   if (!used.length) return { pct_per_mtok: null, residual_pct: null, used: 0, dropped };
   const k = used.reduce((s, p) => s + p.x * p.y, 0) / used.reduce((s, p) => s + p.x * p.x, 0);
   const rms = Math.sqrt(used.reduce((s, p) => s + (p.y - k * p.x) ** 2, 0) / used.length);
   return { pct_per_mtok: r3(k), residual_pct: r3(rms), used: used.length, dropped };
+}
+
+/** Inverse of a small symmetric matrix by Gauss-Jordan; null when singular. */
+function invert(a) {
+  const n = a.length;
+  const m = a.map((row, i) => [...row, ...Array.from({ length: n }, (_, j) => (i === j ? 1 : 0))]);
+  for (let c = 0; c < n; c++) {
+    let p = c;
+    for (let r = c + 1; r < n; r++) if (Math.abs(m[r][c]) > Math.abs(m[p][c])) p = r;
+    if (!(Math.abs(m[p][c]) > 1e-12)) return null;
+    [m[c], m[p]] = [m[p], m[c]];
+    const d = m[c][c];
+    for (let j = 0; j < 2 * n; j++) m[c][j] /= d;
+    for (let r = 0; r < n; r++) {
+      if (r === c) continue;
+      const f = m[r][c];
+      for (let j = 0; j < 2 * n; j++) m[r][j] -= f * m[c][j];
+    }
+  }
+  return m.map((row) => row.slice(n));
+}
+
+function det(a) {
+  const n = a.length;
+  const m = a.map((row) => [...row]);
+  let d = 1;
+  for (let c = 0; c < n; c++) {
+    let p = c;
+    for (let r = c + 1; r < n; r++) if (Math.abs(m[r][c]) > Math.abs(m[p][c])) p = r;
+    if (m[p][c] === 0) return 0;
+    if (p !== c) {
+      [m[c], m[p]] = [m[p], m[c]];
+      d = -d;
+    }
+    d *= m[c][c];
+    for (let r = c + 1; r < n; r++) {
+      const f = m[r][c] / m[c][c];
+      for (let j = c; j < n; j++) m[r][j] -= f * m[c][j];
+    }
+  }
+  return d;
+}
+
+/**
+ * Per-family fit: dpct ≈ Σ k_f · mtok_f + k_blend · mtok_rest, through the origin. A family gets its own k_f when it
+ * has tokens in at least `minIntervals` used intervals; the rest (other families, unknown model) is priced at the
+ * blended `kBlend` and moved to the left side. Standard errors from σ² (XᵀX)⁻¹ with σ² = RSS / (n − p).
+ * Collinear columns (normalised Gram determinant below COLLINEAR_DET) are reported, not fitted.
+ */
+export function fitRateByModel(intervals, messages, foreignTimes = [], { kBlend = null, minIntervals = MIN_MODEL_INTERVALS } = {}) {
+  const { used } = selectIntervals(intervals, messages, foreignTimes);
+  const nullFams = () => Object.fromEntries(FAMILIES.map((f) => [f, null]));
+  const counts = Object.fromEntries(FAMILIES.map((f) => [f, used.filter((p) => (p.by[f] ?? 0) > 0).length]));
+  const fams = FAMILIES.filter((f) => counts[f] >= minIntervals);
+  const res = { k: nullFams(), se: nullFams(), intervals: counts, fitted: fams, residual_pct: null, gram_det: null, collinear: false, note: null };
+  if (!fams.length) return res;
+  const rest = (p) => Object.entries(p.by).reduce((s, [f, x]) => (fams.includes(f) ? s : s + x), 0);
+  if (!Number.isFinite(kBlend) && used.some((p) => rest(p) > 0)) return res;
+  const X = used.map((p) => fams.map((f) => p.by[f] ?? 0));
+  const y = used.map((p) => p.y - (Number.isFinite(kBlend) ? kBlend * rest(p) : 0));
+  const n = X.length, q = fams.length;
+  const G = fams.map((_, i) => fams.map((_, j) => X.reduce((s, row) => s + row[i] * row[j], 0)));
+  const norm = G.map((row, i) => row.map((g, j) => g / Math.sqrt(G[i][i] * G[j][j])));
+  const gd = det(norm);
+  res.gram_det = r3(gd);
+  if (q > 1 && !(gd >= COLLINEAR_DET)) {
+    res.collinear = true;
+    res.fitted = [];
+    res.note = `per-model fit skipped: ${fams.join(' and ')} token shares are nearly the same in every interval (collinear)`;
+    return res;
+  }
+  const inv = invert(G);
+  if (!inv || n <= q) return { ...res, fitted: [] };
+  const Xty = fams.map((_, i) => X.reduce((s, row, r) => s + row[i] * y[r], 0));
+  const k = inv.map((row) => row.reduce((s, v, j) => s + v * Xty[j], 0));
+  const rss = X.reduce((s, row, r) => s + (y[r] - row.reduce((t, v, j) => t + v * k[j], 0)) ** 2, 0);
+  const sigma2 = rss / (n - q);
+  fams.forEach((f, i) => {
+    res.k[f] = r3(k[i]);
+    res.se[f] = r3(Math.sqrt(Math.max(0, sigma2 * inv[i][i])));
+  });
+  res.residual_pct = r3(Math.sqrt(rss / n));
+  return res;
 }
 
 function category(s) {
@@ -289,10 +401,12 @@ function category(s) {
   return 'worker';
 }
 
-export function burnStats(stats, k) {
+/** Burn per category; `byModel` (family -> coefficient or null) overrides the blended `k` for its family. */
+export function burnStats(stats, k, byModel = {}) {
   const out = {};
+  const kOf = (s) => (Number.isFinite(byModel[familyOf(s.model)]) ? byModel[familyOf(s.model)] : k);
   for (const c of ['sub_orchestrator', 'worker', 'opus', 'grunt']) {
-    const xs = Number.isFinite(k) ? stats.filter((s) => s.finished && category(s) === c).map((s) => (s.weighted / 1e6) * k) : [];
+    const xs = Number.isFinite(k) ? stats.filter((s) => s.finished && category(s) === c).map((s) => (s.weighted / 1e6) * kOf(s)) : [];
     out[c] = { n: xs.length, median: r3(median(xs)), p90: r3(p90(xs)) };
   }
   return out;
@@ -306,14 +420,17 @@ export function calibrate({ rows, agents, sessions, foreignTimes = [], now = Dat
   for (const a of agents) {
     const ttl = ttlOf(a.type);
     for (const m of a.messages) {
-      if (Number.isFinite(m.t)) timed.push({ t: m.t, w: weighted(m.usage, ttl) });
+      if (Number.isFinite(m.t)) timed.push({ t: m.t, w: weighted(m.usage, ttl), fam: familyOf(m.model) });
       else untimed++;
     }
   }
   if (untimed) notes.push(`${untimed} message(s) without a timestamp are left out of the fit (a ctx-mirror copy without timestamps?)`);
   const readings = readingsFrom(rows, sessions);
-  const fit = fitRate(buildIntervals(readings), timed, foreignTimes);
+  const intervals = buildIntervals(readings);
+  const fit = fitRate(intervals, timed, foreignTimes);
   if (fit.pct_per_mtok === null) notes.push(`no usable interval of at least ${MIN_POINTS} points: pct_per_mtok needs more readings`);
+  const mf = fitRateByModel(intervals, timed, foreignTimes, { kBlend: fit.pct_per_mtok });
+  if (mf.note) notes.push(mf.note);
   const ats = rows.map((r) => Date.parse(r.at ?? '')).filter(Number.isFinite);
   return {
     version: 1,
@@ -323,8 +440,18 @@ export function calibrate({ rows, agents, sessions, foreignTimes = [], now = Dat
     agents: groupStats(stats),
     pct_per_mtok: fit.pct_per_mtok,
     residual_pct: fit.residual_pct,
+    pct_per_mtok_by_model: mf.k,
+    pct_per_mtok_se: mf.se,
+    model_fit: {
+      fitted: mf.fitted,
+      intervals: mf.intervals,
+      min_intervals: MIN_MODEL_INTERVALS,
+      residual_pct: mf.residual_pct,
+      gram_det: mf.gram_det,
+      collinear: mf.collinear,
+    },
     intervals: { used: fit.used, ...fit.dropped, min_points: MIN_POINTS },
-    burn_pct: burnStats(stats, fit.pct_per_mtok),
+    burn_pct: burnStats(stats, fit.pct_per_mtok, mf.k),
     samples: stats.filter((s) => s.type !== 'controller').length,
     first_at: ats.length ? new Date(Math.min(...ats)).toISOString() : null,
     last_at: ats.length ? new Date(Math.max(...ats)).toISOString() : null,
