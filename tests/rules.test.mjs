@@ -264,3 +264,15 @@ test('worktree workers start from the orchestrator branch and merge back into it
   assert.match(doc, /"baseRef": "head"/);
   assert.match(doc, /never into the default branch/);
 });
+
+test('closing steps run before WP-DONE only, on an ordinary agent, never the grunt (#39)', () => {
+  const line = readRule('workflow.md').split(/\n(?=- \*\*)/).find((b) => b.startsWith('- **Closing steps**'));
+  assert.ok(line, 'workflow.md has a Closing steps bullet');
+  assert.match(line, /before `WP-DONE` only/);
+  assert.match(line, /`## Closing steps`/);
+  assert.match(line, /`general-purpose`, Sonnet, low effort/);
+  assert.match(line, /never the grunt/);
+  assert.match(line, /the return word stands/);
+  for (const f of ['writing-briefs.md', 'add-ons.md'])
+    assert.match(fs.readFileSync(path.join(ROOT, 'docs', f), 'utf8'), /Closing steps/, f);
+});

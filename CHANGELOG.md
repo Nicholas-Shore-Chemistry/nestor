@@ -1,6 +1,11 @@
 # Changelog
 
-## 0.2.10 (unreleased)
+## 0.3.0 (unreleased)
+
+- Closing steps: admin work after a finished work package (a status update, a progress line) goes in a
+  `## Closing steps` section of the project's `rules.md` or a brief's `Closing:` section. Before `WP-DONE` the
+  sub-orchestrator sends it as one task to a Sonnet `general-purpose` agent; a failed step is an open point in the
+  handoff, not a change of return word. `workflow.md` §2, docs in `writing-briefs.md` (#39).
 
 - `nestor-awake`: the heartbeat and status screen now show at least once, even when the end time passes during
   start-up. A very short `--max-hours` on a slow machine could end without either, which made a test fail at random
