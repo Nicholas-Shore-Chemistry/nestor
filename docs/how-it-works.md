@@ -199,13 +199,14 @@ verdict, the first lines of the prompt). It is off by default. The guard creates
 
 ## What the run skill pre-approves
 
-`/nestor:run` pre-approves five scripts, `config.mjs --print` (reading only: every agent of the run inherits the grants,
-so none may change the config without a prompt), `usage-gate.mjs`, `ctx.mjs`, `tick.mjs` and `wait.mjs` (the grunt's
-wait), each by its exact path, and a read of `${CLAUDE_PLUGIN_ROOT}/rules/*`, the plugin's own rules files and nothing
-else. The read grant is what lets the controller and the NestOr agent open their rules files without a prompt on a fresh
-install. Claude Code applies a skill's `allowed-tools` to the agents the skill spawns, so one entry covers both. The
-grants hold in the skill's own turn and for agents started in it while they keep running; a later controller turn or a
-resumed agent may be denied. There is no bare `Read`, no bare `Bash` and no wildcard that leaves the plugin folder.
+`/nestor:run` pre-approves six scripts, `config.mjs --print` (reading only: every agent of the run inherits the grants,
+so none may change the config without a prompt), `usage-gate.mjs`, `ctx.mjs`, `tick.mjs`, `wait.mjs` (the grunt's wait)
+and `cost.mjs` (reading only), each by its exact path, and a read of `${CLAUDE_PLUGIN_ROOT}/rules/*`, the plugin's own
+rules files and nothing else. The read grant is what lets the controller and the NestOr agent open their rules files
+without a prompt on a fresh install. Claude Code applies a skill's `allowed-tools` to the agents the skill spawns, so
+one entry covers both. The grants hold in the skill's own turn and for agents started in it while they keep running; a
+later controller turn or a resumed agent may be denied. There is no bare `Read`, no bare `Bash` and no wildcard that
+leaves the plugin folder.
 
 It also allows `Edit` and `Write` on three names in `./orchestration/`, inside the folder where the run starts:
 `HANDOFF-*.md`, `STATUS.md` and `rules.md`. Those hold the handoffs, the status file and the run's shared rules. For
@@ -278,6 +279,31 @@ The agent type comes from the sub-agent's `meta.json`, or, without it, from the 
 sandbox that cannot read `~/.claude/projects` can pass a usage-only mirror of the transcripts as `--transcripts`;
 messages without a timestamp count for the agent figures but not for the fit. Nothing in a run reads the calibration
 yet: it is the measurement a later dynamic gate will build on.
+
+### The cost line: `cost.mjs`
+
+At a work package's end the controller puts one line into its `WP-DONE` status line:
+
+```
+node <root>/scripts/cost.mjs --log orchestration/usage-log.jsonl (--tag <project>-<wp> | --session-id <id>) [--json]
+cost 5h=29 7d=4 wall=31m wait=0m agents=7 (gp 6, nestor 1) usd=8.2
+```
+
+It reads the usage log only, plus the session's ctx-meter snapshot for the cost. `--tag <project>-<wp>` takes every
+sub-orchestrator of the package (`-n1`, `-n2`, ...) across sessions; the controller's own untagged rows go to the
+package by order: report, merge and tick rows to the one before, spawn, wait and resume rows to the one after.
+`--session-id` takes one whole controller session.
+
+- `5h` and `7d`: the sum of rises between fresh readings inside one window. A new window counts from its first
+  reading, so use between a reset and that reading is not seen. The readings are account-wide: other use in the same
+  minutes counts too.
+- `wall`: first to last row per session, summed. `wait`: minutes the gate waited (`wait` rows).
+- `agents`: per type, spawn rows or report rows, whichever is more (a resumed sub-orchestrator reports twice).
+- `usd`: `cost.total_cost_usd` from the statusline snapshot, Claude Code's API-price estimate. It covers the
+  sub-agents too: priced from the transcripts, two benchmark sessions matched it within 0.5 %. A session that ran
+  other packages too (a queue) cannot be split and prints `usd=?`, as does a missing snapshot.
+- `nostart=` and `stop=` appear when the gate said so at least once. `--json` adds the per-type spawn and report
+  counts and the yield: `usd_per_7d` (USD per weekly point) and `ratio_5h_7d`.
 
 ## Context caps
 

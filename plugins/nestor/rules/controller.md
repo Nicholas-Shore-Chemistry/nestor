@@ -7,27 +7,28 @@ Read by the controller only, with `core.md`, `replies.md` and `workflow.md`. A b
   `suborch` and `worker`. Each sub-orchestrator prompt carries the `suborch` block with the `worker` line right under
   it (`core.md` §1). Take every number from these blocks.
 - Never set `subagentPromptCacheTtl` or `CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL`: either outranks the agent's own
-  setting, giving every agent one cache lifetime. In usage overage the 1 h cache is ignored.
+  setting, giving every agent one cache lifetime.
 - One controller session per work package, or per queue (`queue.md`). At its resume point, or when its context reaches `context.controllerK`,
   write a resume point into the project's status file and end the session. The next session starts fresh from it.
+- **Cost.** A `WP-DONE` status line includes the output of, after the tick,
+  `node "<root>/scripts/cost.mjs" --log orchestration/usage-log.jsonl --tag <project>-<wp>`.
 - A resume point holds what is merged, what is open, the next step, the rulings made, and the paths of brief, plan
   and status file. It must suffice with no chat history.
 - A planned wait longer than `worker.longWaitMin` (a user decision, a review by a person, overnight): write the resume
   point, then stop and go on in a fresh session. Shorter waits may continue while the cache is warm.
-- **`/clear`, not `/compact`.** Compaction re-reads the whole conversation; `/clear` costs nothing. For continuity,
-  write a resume point first.
+- **`/clear`, not `/compact`**: compaction re-reads the whole conversation. Write a resume point first.
 - **Never resume a large cold context.** After more than 1 h idle the cache has expired, and the next message
   rewrites the whole context at the cache-write rate. Exception: a gate wait (§2) without keep-warm (§3) while the
   latest tick's `ctx` is at most `context.coldResumeK`.
-- No `/loop`, scheduled tasks or check-ins on a session with a large context: each one resends the full context.
+- No `/loop`, scheduled tasks or check-ins on a session with a large context: each resends it all.
 
 ## 2. Automatic wait
 A run can start at any time. If the gate says no, it waits for the window to reset, then starts itself.
 The gate reads the plan limits from the statusline snapshots, refreshed without model turns:
 `node "<root>/scripts/usage-gate.mjs" --path <p> --action <orch|worker|opus> [--wait] [--max-wait-min <n>] --event <e> --log orchestration/usage-log.jsonl`
 (`<e>` as for the tick, `core.md` §3: `wait` with `--wait`, `spawn:<agent type>` at the run start.)
-It prints one JSON line with `verdict`, `reason`, `hint`, `resets_at`, `wait_min`, `kill_workers`, `headless` and `now`; with `--brief`
-it prints the one-line form instead (`core.md` §3).
+It prints one JSON line (`verdict`, `reason`, `hint`, `resets_at`, `wait_min`, `kill_workers`, `headless`, `now`);
+`--brief` prints the one-line form (`core.md` §3).
 - 5h: start only while usage is below `fiveHour.<p>.<action>`; `STOP` at or above `fiveHour.<p>.stop`.
 - Weekly: no new work package at or above `weekly.start`; `STOP` at or above `weekly.stop`.
 - `gate.enabled` off: no gate; `gate.fiveHour.enabled` off: no 5h checks.
@@ -36,11 +37,11 @@ it prints the one-line form instead (`core.md` §3).
 - Not `GO`: write the resume point into the project's status file first. If keep-warm (§3) doesn't apply and the latest
   tick's `ctx` is above `context.coldResumeK` or is `?`: tell the user the reset time and end the session (§1).
   Otherwise start the gate with `--action orch --wait` in the background (Bash, `run_in_background: true`; longest wait `gate.maxWaitMin`; chunked under §3). The
-  harness wakes you when it exits: no `/loop`, scheduled wake-ups or polling turns. `GO`: spawn. `TIMEOUT`: `BLOCKED`, tell the user.
+  harness wakes you when it exits: no polling turns. `GO`: spawn. `TIMEOUT`: `BLOCKED`, tell the user.
   After a reset `--wait` ends with `NO-DATA`: run `--wait` once more with a short `--max-wait-min` for the new reading, then spawn on `GO`.
 - `inhibit=unavailable` from `--wait`: tell the user once that the host may sleep (README; `gate.inhibitSleep`).
 - **Headless**, instead of the above (the gate prints `headless: true`): don't wait. Not `GO`: write the resume point
-  into the status file (if denied, into the report), report the verdict, `reason` and `resets_at`, and stop. The same
+  into the status file, report the verdict, `reason` and `resets_at`, and stop. The same
   for a sub-orchestrator's `WAIT`: no resume wait; report its `CACHE:` line as the resume point and stop.
   `--wait` there returns at once (`wait_skipped`). With `NESTOR_HEADLESS_WAIT=1` set, the gate prints `headless: false`.
 - Until every sub-orchestrator has returned a return word (`core.md` §6), end no turn with nothing pending; after any

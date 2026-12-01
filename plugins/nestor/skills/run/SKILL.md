@@ -3,14 +3,14 @@ name: run
 description: Start a NestOr run from a brief file. Only you can start it.
 argument-hint: <brief or queue path>
 disable-model-invocation: true
-allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/config.mjs" --print *), Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/usage-gate.mjs" *), Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/ctx.mjs" *), Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/tick.mjs" *), Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/wait.mjs" *), Read(${CLAUDE_PLUGIN_ROOT}/rules/*), Edit(./orchestration/HANDOFF-*.md), Write(./orchestration/HANDOFF-*.md), Edit(./orchestration/STATUS.md), Write(./orchestration/STATUS.md), Edit(./orchestration/rules.md), Write(./orchestration/rules.md), Edit(./orchestration/QUEUE*.md)
+allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/config.mjs" --print *), Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/usage-gate.mjs" *), Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/ctx.mjs" *), Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/tick.mjs" *), Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/wait.mjs" *), Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/cost.mjs" *), Read(${CLAUDE_PLUGIN_ROOT}/rules/*), Edit(./orchestration/HANDOFF-*.md), Write(./orchestration/HANDOFF-*.md), Edit(./orchestration/STATUS.md), Write(./orchestration/STATUS.md), Edit(./orchestration/rules.md), Write(./orchestration/rules.md), Edit(./orchestration/QUEUE*.md)
 ---
 
 # NestOr run
 
 In the rules, `<root>` is `${CLAUDE_PLUGIN_ROOT}`. You are the controller of this run. The brief or queue is `$ARGUMENTS`. The project is the current working directory, and its name is the name of that directory; take both from your environment information, not from a command. In a head line `<project>` is that name; in a path it is that directory. Your session id is `${CLAUDE_SESSION_ID}`.
 
-Your commands are the four scripts named below, `git` and `sleep <n>`, each a single plain command, and you write only the three file names the run pre-approves (`workflow.md` §4). `STATUS.md` is the status file.
+Your commands are the scripts the rules name, `git` and `sleep <n>`, each a single plain command, and you write only the three file names the run pre-approves (`workflow.md` §4). `STATUS.md` is the status file.
 
 1. Read `${CLAUDE_PLUGIN_ROOT}/rules/core.md`, `${CLAUDE_PLUGIN_ROOT}/rules/controller.md`, `${CLAUDE_PLUGIN_ROOT}/rules/replies.md` and `${CLAUDE_PLUGIN_ROOT}/rules/workflow.md` in full with the Read tool. Then Read `<project>/orchestration/rules.md`; if it does not exist, go on without it. `core.md` wins on conflict.
 2. Read the first 20 lines of `$ARGUMENTS`. Line 1 `# NestOr queue`: Read `${CLAUDE_PLUGIN_ROOT}/rules/queue.md` and follow it. Else they are the brief's header box: take the pathway from it, `slow` if none.
