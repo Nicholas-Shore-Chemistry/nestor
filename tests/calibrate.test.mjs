@@ -12,6 +12,8 @@ import {
   buildIntervals,
   fitRate,
   fitRateByModel,
+  fitReadWeight,
+  weightedParts,
   burnStats,
   familyOf,
   calibrate,
@@ -399,4 +401,170 @@ test('calibrate: per-model coefficients from agents and log rows, and burn at th
   const ws = sonnet.reduce((s, m) => s + m.usage.input_tokens, 0) / 1e6;
   assert.equal(c.burn_pct.sub_orchestrator.median, Math.round(wo * 12 * 1000) / 1000);
   assert.equal(c.burn_pct.worker.median, Math.round(ws * 6 * 1000) / 1000);
+});
+
+// Read-weight fit: interval i holds `read(i)` Mtok of cache reads and `rest(i)` Mtok of input in one message;
+// dpct = kRest · (rest + wRead · read) + noise.
+function synthRead(n, { read, rest, kRest = 10, wRead = 0.02, noise = () => 0 }) {
+  const ivs = [], msgs = [];
+  for (let i = 0; i < n; i++) {
+    const from = i * 100, to = from + 100;
+    const r = read(i), q = rest(i);
+    ivs.push({ from, to, dpct: kRest * (q + wRead * r) + noise(i) });
+    msgs.push({ t: from + 50, read: r * 1e6, rest: q * 1e6, w: (q + 0.1 * r) * 1e6, fam: 'opus' });
+  }
+  return { ivs, msgs };
+}
+
+test('weightedParts: reads raw, the rest at price weights; together they give weighted()', () => {
+  const u = { input_tokens: 10, cache_read_input_tokens: 20000, cache_creation_input_tokens: 5000, output_tokens: 2000 };
+  const p = weightedParts(u, '1h');
+  assert.deepEqual(p, { read: 20000, rest: 10 + 10000 + 10000 });
+  assert.equal(p.rest + 0.1 * p.read, weighted(u, '1h'));
+});
+
+test('fitReadWeight recovers a known read weight within its error', () => {
+  const { ivs, msgs } = synthRead(40, {
+    read: (i) => 2 + ((i * 7) % 11),
+    rest: (i) => 0.2 + ((i * 5) % 13) / 10,
+    noise: (i) => (i % 2 ? 0.5 : -0.5),
+  });
+  const f = fitReadWeight(ivs, msgs, []);
+  assert.equal(f.accepted, true, f.note);
+  assert.ok(Math.abs(f.w_read - 0.02) <= 2 * f.se, `w ${f.w_read} ± ${f.se}`);
+  assert.ok(f.se > 0 && f.se < 0.01, `se ${f.se}`);
+  assert.ok(Math.abs(f.k_rest - 10) < 1, `k_rest ${f.k_rest}`);
+  assert.equal(f.intervals, 40);
+  // Without noise: exact.
+  const e = synthRead(35, { read: (i) => 1 + (i % 4), rest: (i) => 0.3 + (i % 7) / 10 });
+  const g = fitReadWeight(e.ivs, e.msgs, []);
+  assert.equal(g.w_read, 0.02);
+  assert.equal(g.se, 0);
+  assert.equal(g.k_rest, 10);
+});
+
+test('fitReadWeight: reads in step with the rest are collinear: note, not accepted', () => {
+  const { ivs, msgs } = synthRead(40, { read: (i) => 3 * (1 + (i % 5)), rest: (i) => 0.5 * (1 + (i % 5)) });
+  const f = fitReadWeight(ivs, msgs, []);
+  assert.equal(f.accepted, false);
+  assert.equal(f.w_read, null);
+  assert.ok(f.gram_det < 0.02);
+  assert.match(f.note, /price weight 0.1 kept: .*collinear/);
+});
+
+test('fitReadWeight: a negative or too uncertain read coefficient is not accepted', () => {
+  const neg = synthRead(40, { wRead: -0.05, read: (i) => 1 + (i % 4), rest: (i) => 0.3 + (i % 7) / 10 });
+  const f = fitReadWeight(neg.ivs, neg.msgs, []);
+  assert.equal(f.accepted, false);
+  assert.ok(f.k_read < 0);
+  assert.match(f.note, /not plausible .*read -0\.5/);
+  // Large noise against a small read share: the error exceeds half the value.
+  const loose = synthRead(40, {
+    wRead: 0.01,
+    read: (i) => 1 + (i % 4),
+    rest: (i) => 0.3 + (i % 7) / 10,
+    noise: (i) => (i % 3 ? 1.5 : -3),
+  });
+  const g = fitReadWeight(loose.ivs, loose.msgs, []);
+  assert.equal(g.accepted, false);
+  assert.ok(g.se >= 0.5 * g.w_read, `w ${g.w_read} ± ${g.se}`);
+  assert.match(g.note, /error .* is not below 50 % of/);
+  // No cache reads at all.
+  const none = synthRead(35, { read: () => 0, rest: (i) => 0.3 + (i % 7) / 10 });
+  assert.match(fitReadWeight(none.ivs, none.msgs, []).note, /no cache reads/);
+});
+
+// calibrate input: 36 intervals of 10 min, one Opus message each with `read(i)` cache reads and `inp(i)` input.
+function readRows({ read, inp, kRest = 10, wRead = 0.02 }) {
+  const t0 = Date.parse(T('06:00'));
+  const at = (i) => new Date(t0 + i * 600_000).toISOString();
+  const rows = [{ at: at(0), session: 'S', five_hour: 0, resets_at: T('23:00'), fresh: true, age_s: 0 }];
+  const msgs = [];
+  let pct = 0;
+  for (let i = 0; i < 36; i++) {
+    const r = read(i), q = inp(i);
+    msgs.push({ t: t0 + i * 600_000 + 300_000, model: 'claude-opus-5-5', usage: { input_tokens: q * 1e6, cache_read_input_tokens: r * 1e6 } });
+    pct += kRest * (q + wRead * r);
+    rows.push({ at: at(i + 1), session: 'S', five_hour: pct, resets_at: T('23:00'), fresh: true, age_s: 0 });
+  }
+  return { rows, agents: [{ type: 'nestor:nestor', finished: true, messages: msgs }] };
+}
+
+test('calibrate: an accepted read weight is used for pct_per_mtok, the per-model fit, agents and burn', () => {
+  const { rows, agents } = readRows({ read: (i) => 5 * (1 + (i % 4)), inp: (i) => 0.3 + (i % 7) / 10 });
+  const c = calibrate({ rows, agents, sessions: ['S'] });
+  assert.equal(c.weights.fitted, true);
+  assert.equal(c.weights.cache_read, 0.02);
+  assert.equal(c.weights.cache_read_se, 0);
+  assert.equal(c.weights.cache_read_price, 0.1);
+  assert.equal(c.read_weight_fit.accepted, true);
+  // At the fitted weight the one-column fit gives k_rest exactly.
+  assert.equal(c.pct_per_mtok, 10);
+  assert.equal(c.residual_pct, 0);
+  const w = agents[0].messages.reduce((s, m) => s + m.usage.input_tokens + 0.02 * m.usage.cache_read_input_tokens, 0);
+  assert.equal(c.agents[0].weighted_median, Math.round(w));
+  assert.equal(c.burn_pct.sub_orchestrator.median, Math.round((w / 1e6) * 10 * 1000) / 1000);
+});
+
+test('calibrate: --price-weights (priceWeights) gives the S3 output; a rejected fit keeps 0.1 with a note', () => {
+  const { rows, agents } = readRows({ read: (i) => 5 * (1 + (i % 4)), inp: (i) => 0.3 + (i % 7) / 10 });
+  const p = calibrate({ rows, agents, sessions: ['S'], now: 0, priceWeights: true });
+  assert.deepEqual(p.weights, { input: 1, cache_read: 0.1, cache_write_5m: 1.25, cache_write_1h: 2, output: 5, fitted: false });
+  assert.equal(p.read_weight_fit, undefined);
+  const w = agents[0].messages.reduce((s, m) => s + m.usage.input_tokens + 0.1 * m.usage.cache_read_input_tokens, 0);
+  assert.equal(p.agents[0].weighted_median, Math.round(w));
+  assert.notEqual(p.pct_per_mtok, 10);
+  // Reads in step with the input: the fit is rejected and the output equals the price-weight run apart from the note.
+  const col = readRows({ read: (i) => 5 * (1 + (i % 4)), inp: (i) => 0.5 * (1 + (i % 4)) });
+  const a = calibrate({ rows: col.rows, agents: col.agents, sessions: ['S'], now: 0 });
+  const b = calibrate({ rows: col.rows, agents: col.agents, sessions: ['S'], now: 0, priceWeights: true });
+  assert.equal(a.weights.fitted, false);
+  assert.match(a.notes.join('; '), /read weight not fitted, price weight 0.1 kept: .*collinear/);
+  const strip = (x) => ({ ...x, read_weight_fit: undefined, notes: x.notes.filter((n) => !/read weight/.test(n)) });
+  assert.deepEqual(strip(a), strip(b));
+});
+
+test('CLI: --price-weights is accepted and skips the read-weight fit', () => {
+  const { base, log } = fixture();
+  const r = run(base, ['--log', log, '--transcripts', base, '--no-write', '--price-weights']);
+  assert.equal(r.code, 0);
+  assert.equal(r.json.read_weight_fit, undefined);
+  assert.equal(r.json.weights.fitted, false);
+  assert.equal(r.json.pct_per_mtok, 10);
+  const d = run(base, ['--log', log, '--transcripts', base, '--no-write']);
+  assert.equal(d.json.read_weight_fit.accepted, false);
+  assert.equal(d.json.pct_per_mtok, 10);
+});
+
+test('fitReadWeight: the error matches a hand-computed delta method on correlated columns', () => {
+  // Independent 2x2 solution: k = (XᵀX)⁻¹ Xᵀy, cov = σ² (XᵀX)⁻¹, var(w) = w² (vr/kr² + vs/ks² − 2c/(kr·ks)).
+  const { ivs, msgs } = synthRead(12, {
+    read: (i) => 4 + i + (i % 3),
+    rest: (i) => 0.5 + 0.1 * i + 0.4 * ((i * 5) % 3),
+    noise: (i) => [0.4, -0.3, 0.1, -0.5, 0.2, 0.3, -0.2, -0.4, 0.5, 0.1, -0.1, -0.2][i],
+  });
+  const X = msgs.map((m) => [m.read / 1e6, m.rest / 1e6]);
+  const y = ivs.map((v) => v.dpct);
+  const s = (f) => X.reduce((t, r, i) => t + f(r, i), 0);
+  const a = s((r) => r[0] * r[0]), b = s((r) => r[0] * r[1]), d = s((r) => r[1] * r[1]);
+  const det = a * d - b * b;
+  const inv = [[d / det, -b / det], [-b / det, a / det]];
+  const xy = [s((r, i) => r[0] * y[i]), s((r, i) => r[1] * y[i])];
+  const kr = inv[0][0] * xy[0] + inv[0][1] * xy[1], ks = inv[1][0] * xy[0] + inv[1][1] * xy[1];
+  const sig2 = s((r, i) => (y[i] - kr * r[0] - ks * r[1]) ** 2) / (X.length - 2);
+  const [vr, c, vs] = [sig2 * inv[0][0], sig2 * inv[0][1], sig2 * inv[1][1]];
+  const w = kr / ks;
+  const se = w * Math.sqrt(vr / kr ** 2 + vs / ks ** 2 - (2 * c) / (kr * ks));
+  const seWrongSign = w * Math.sqrt(vr / kr ** 2 + vs / ks ** 2 + (2 * c) / (kr * ks));
+  assert.ok(Math.abs(se - seWrongSign) > 1e-3, 'design must make the covariance term matter');
+  const f = fitReadWeight(ivs, msgs, [], { maxRelSe: 10 });
+  assert.equal(f.w_read, Math.round(w * 1e4) / 1e4);
+  assert.equal(f.se, Math.round(se * 1e4) / 1e4);
+});
+
+test('fitReadWeight: reads without any other tokens get their own note; no interval adds no read note', () => {
+  const only = synthRead(35, { read: (i) => 1 + (i % 4), rest: () => 0 });
+  assert.match(fitReadWeight(only.ivs, only.msgs, []).note, /no tokens besides cache reads/);
+  const c = calibrate({ rows: [], agents: [], sessions: ['S'] });
+  assert.ok(!c.notes.some((n) => /read weight/.test(n)), c.notes.join('; '));
 });

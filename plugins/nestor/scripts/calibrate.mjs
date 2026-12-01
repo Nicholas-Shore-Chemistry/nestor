@@ -2,7 +2,7 @@
 // transcripts of the run's sessions, and prints one JSON object. Facts only; no threshold changes (phase B uses it).
 //
 //   node calibrate.mjs --log orchestration/usage-log.jsonl [--session-id <id>] [--transcripts <config dir>]
-//                      [--out <file> | --no-write]
+//                      [--price-weights] [--out <file> | --no-write]
 //
 // Sessions: --session-id, else every `session` found in the log. Transcripts are read from
 // <transcripts>/projects/*/<session>.jsonl and <session>/subagents/agent-*.jsonl (default: the Claude config dir).
@@ -19,6 +19,10 @@
 //   in at least MIN_MODEL_INTERVALS used intervals; other families' tokens share one free rest coefficient. null where
 //   not fitted, not plausible (≤ 0), or for all when the shares are nearly the same in every interval (collinear).
 //   pct_per_mtok_se: their standard errors. model_fit: intervals per family, residual, collinearity.
+// - weights: the cache-read weight is fitted from the data (two columns: cache-read Mtok and the rest at price
+//   weights; w = k_read / k_rest, error by the delta method) and used for every figure above when the fit is
+//   accepted (not collinear, both coefficients > 0, error below MAX_READ_WEIGHT_REL_SE of the value). Otherwise
+//   the price weight 0.1 stays, with a note. read_weight_fit: the fit's numbers. --price-weights skips the fit.
 // - burn_pct: percent of the 5h window per finished sub-orchestrator, worker, Opus agent and grunt (median, p90),
 //   each agent at its own family's coefficient when fitted, else at the blended one.
 // - samples, first_at, last_at, notes.
@@ -40,6 +44,8 @@ export const FAMILIES = ['opus', 'sonnet', 'haiku'];
  * families: cosine between their token columns above about 0.99).
  */
 export const COLLINEAR_DET = 0.02;
+/** The fitted cache-read weight is used only when its standard error is below this share of its value. */
+export const MAX_READ_WEIGHT_REL_SE = 0.5;
 const WINDOW_SLACK_MS = 5 * 60_000;
 const SAFE_ID = /^[A-Za-z0-9._-]+$/;
 
@@ -52,17 +58,23 @@ export const ctxOf = (u) => num(u.input_tokens) + num(u.cache_read_input_tokens)
  * Weighted token-equivalents of one message. The cache write uses the 5m/1h split when the usage carries it,
  * else `ttl` ('1h' for NestOr's own agent types, which run with a 1 h cache; '5m' otherwise).
  */
-export function weighted(u, ttl = '5m') {
+export function weighted(u, ttl = '5m', w = WEIGHTS) {
   const cw = num(u.cache_creation_input_tokens);
   const cc = u.cache_creation && typeof u.cache_creation === 'object' ? u.cache_creation : null;
   let write;
   if (cc && (Number.isFinite(cc.ephemeral_5m_input_tokens) || Number.isFinite(cc.ephemeral_1h_input_tokens))) {
     const w5 = num(cc.ephemeral_5m_input_tokens), w1 = num(cc.ephemeral_1h_input_tokens);
     const rest = Math.max(0, cw - w5 - w1);
-    write = w5 * WEIGHTS.cache_write_5m + w1 * WEIGHTS.cache_write_1h + rest * (ttl === '1h' ? WEIGHTS.cache_write_1h : WEIGHTS.cache_write_5m);
-  } else write = cw * (ttl === '1h' ? WEIGHTS.cache_write_1h : WEIGHTS.cache_write_5m);
-  return num(u.input_tokens) * WEIGHTS.input + num(u.cache_read_input_tokens) * WEIGHTS.cache_read + write + num(u.output_tokens) * WEIGHTS.output;
+    write = w5 * w.cache_write_5m + w1 * w.cache_write_1h + rest * (ttl === '1h' ? w.cache_write_1h : w.cache_write_5m);
+  } else write = cw * (ttl === '1h' ? w.cache_write_1h : w.cache_write_5m);
+  return num(u.input_tokens) * w.input + num(u.cache_read_input_tokens) * w.cache_read + write + num(u.output_tokens) * w.output;
 }
+
+/** One message split for the read-weight fit: raw cache-read tokens, and everything else at price weights. */
+export const weightedParts = (u, ttl = '5m') => ({
+  read: num(u.cache_read_input_tokens),
+  rest: weighted(u, ttl, { ...WEIGHTS, cache_read: 0 }),
+});
 
 function readJsonl(file) {
   const out = [];
@@ -167,7 +179,7 @@ export const familyOf = (model) => FAMILIES.find((f) => new RegExp(f, 'i').test(
 const ttlOf = (type) => (typeof type === 'string' && type.startsWith('nestor:') ? '1h' : '5m');
 
 /** Per-agent facts: start-up, cache share, growth per turn, turns, weighted total, model. null without messages. */
-export function agentStats(a) {
+export function agentStats(a, w = WEIGHTS) {
   const ms = a.messages;
   if (!ms.length) return null;
   const ttl = ttlOf(a.type);
@@ -181,7 +193,7 @@ export function agentStats(a) {
     cache_share: first > 0 ? num(ms[0].usage.cache_read_input_tokens) / first : null,
     growth: ms.length > 1 ? (last - first) / (ms.length - 1) : null,
     turns: ms.length,
-    weighted: ms.reduce((s, m) => s + weighted(m.usage, ttl), 0),
+    weighted: ms.reduce((s, m) => s + weighted(m.usage, ttl, w), 0),
     finished: a.finished,
   };
 }
@@ -282,10 +294,12 @@ function selectIntervals(intervals, messages, foreignTimes) {
       continue;
     }
     const by = {};
-    let w = 0;
+    let w = 0, read = 0, rest = 0;
     for (const m of messages) {
       if (!(m.t > iv.from && m.t <= iv.to)) continue;
       w += m.w;
+      read += num(m.read);
+      rest += num(m.rest);
       const f = m.fam ?? 'other';
       by[f] = (by[f] ?? 0) + m.w / 1e6;
     }
@@ -293,7 +307,7 @@ function selectIntervals(intervals, messages, foreignTimes) {
       dropped.no_tokens++;
       continue;
     }
-    used.push({ x: w / 1e6, y: iv.dpct, by });
+    used.push({ x: w / 1e6, y: iv.dpct, by, read: read / 1e6, rest: rest / 1e6 });
   }
   return { used, dropped };
 }
@@ -352,6 +366,30 @@ function det(a) {
 }
 
 /**
+ * Least squares through the origin, y ≈ X k, solved on the column-normalised Gram matrix. Returns
+ * { gramDet, collinear } when its determinant is below COLLINEAR_DET (more than one column), { gramDet, singular }
+ * when the system cannot be solved or n ≤ columns, else { gramDet, k, cov, rss, n }. cov = σ² (XᵀX)⁻¹,
+ * σ² = RSS / (n − columns).
+ */
+function olsOrigin(X, y) {
+  const n = X.length, q = X[0]?.length ?? 0;
+  const G = Array.from({ length: q }, (_, i) => Array.from({ length: q }, (_, j) => X.reduce((s, row) => s + row[i] * row[j], 0)));
+  const d = G.map((row, i) => Math.sqrt(row[i]));
+  if (!d.every((v) => v > 0)) return { gramDet: 0, singular: true };
+  const norm = G.map((row, i) => row.map((g, j) => g / (d[i] * d[j])));
+  const gramDet = det(norm);
+  if (q > 1 && !(gramDet >= COLLINEAR_DET)) return { gramDet, collinear: true };
+  const invN = invert(norm);
+  if (!invN || n <= q) return { gramDet, singular: true };
+  const inv = invN.map((row, i) => row.map((v, j) => v / (d[i] * d[j])));
+  const Xty = Array.from({ length: q }, (_, i) => X.reduce((s, row, r) => s + row[i] * y[r], 0));
+  const k = inv.map((row) => row.reduce((s, v, j) => s + v * Xty[j], 0));
+  const rss = X.reduce((s, row, r) => s + (y[r] - row.reduce((t, v, j) => t + v * k[j], 0)) ** 2, 0);
+  const sigma2 = rss / (n - q);
+  return { gramDet, k, cov: inv.map((row) => row.map((v) => v * sigma2)), rss, n };
+}
+
+/**
  * Per-family fit: dpct ≈ Σ k_f · mtok_f + k_rest · mtok_rest, through the origin. A family gets its own k_f when it
  * has tokens in at least `minIntervals` used intervals; the rest (other families, unknown model) gets one free
  * nuisance coefficient, so it cannot bias the fitted families (not reported; its share is `rest_share`).
@@ -381,28 +419,18 @@ export function fitRateByModel(intervals, messages, foreignTimes = [], { minInte
   res.rest_share = r3(total > 0 ? restTotal / total : 0);
   const cols = restTotal > 0 ? [...fams, 'rest'] : fams;
   const X = used.map((p) => cols.map((f) => (f === 'rest' ? rest(p) : (p.by[f] ?? 0))));
-  const y = used.map((p) => p.y);
-  const n = X.length, q = cols.length;
-  const G = cols.map((_, i) => cols.map((_, j) => X.reduce((s, row) => s + row[i] * row[j], 0)));
-  const d = G.map((row, i) => Math.sqrt(row[i]));
-  const norm = G.map((row, i) => row.map((g, j) => g / (d[i] * d[j])));
-  const gd = det(norm);
-  res.gram_det = r3(gd);
-  if (q > 1 && !(gd >= COLLINEAR_DET)) {
+  const ols = olsOrigin(X, used.map((p) => p.y));
+  res.gram_det = r3(ols.gramDet);
+  if (ols.collinear) {
     res.collinear = true;
     res.note = `per-model fit skipped: ${cols.join(' and ')} token shares are nearly the same in every interval (collinear)`;
     return res;
   }
-  const invN = invert(norm);
-  if (!invN || n <= q) {
+  if (ols.singular) {
     res.note = 'per-model fit skipped: too few intervals or a singular system';
     return res;
   }
-  const inv = invN.map((row, i) => row.map((v, j) => v / (d[i] * d[j])));
-  const Xty = cols.map((_, i) => X.reduce((s, row, r) => s + row[i] * y[r], 0));
-  const k = inv.map((row) => row.reduce((s, v, j) => s + v * Xty[j], 0));
-  const rss = X.reduce((s, row, r) => s + (y[r] - row.reduce((t, v, j) => t + v * k[j], 0)) ** 2, 0);
-  const sigma2 = rss / (n - q);
+  const { k, cov } = ols;
   const bad = [];
   fams.forEach((f, i) => {
     if (!(k[i] > 0)) {
@@ -410,11 +438,44 @@ export function fitRateByModel(intervals, messages, foreignTimes = [], { minInte
       return;
     }
     res.k[f] = r3(k[i]);
-    res.se[f] = r3(Math.sqrt(Math.max(0, sigma2 * inv[i][i])));
+    res.se[f] = r3(Math.sqrt(Math.max(0, cov[i][i])));
     res.fitted.push(f);
   });
   if (bad.length) res.note = `per-model coefficient not plausible (≤ 0), left null: ${bad.join(', ')}`;
-  res.residual_pct = r3(Math.sqrt(rss / n));
+  res.residual_pct = r3(Math.sqrt(ols.rss / ols.n));
+  return res;
+}
+
+/**
+ * Cache-read weight from the data: dpct ≈ k_read · read Mtok + k_rest · rest Mtok (rest = input, cache write and
+ * output at price weights), through the origin. `messages` are { t, w, read, rest }. w_read = k_read / k_rest, its
+ * standard error by the delta method from the covariance. `accepted` only when not collinear, both coefficients
+ * > 0 and se below `maxRelSe` of w_read; else `note` says why (the caller keeps the price weight).
+ */
+export function fitReadWeight(intervals, messages, foreignTimes = [], { maxRelSe = MAX_READ_WEIGHT_REL_SE } = {}) {
+  const { used } = selectIntervals(intervals, messages, foreignTimes);
+  const res = { accepted: false, w_read: null, se: null, k_read: null, k_rest: null, k_read_se: null, k_rest_se: null, intervals: used.length, residual_pct: null, gram_det: null, note: null };
+  const keep = (why) => ((res.note = `read weight not fitted, price weight ${WEIGHTS.cache_read} kept: ${why}`), res);
+  if (!used.some((p) => p.read > 0)) return keep('no cache reads in the used intervals');
+  if (!used.some((p) => p.rest > 0)) return keep('no tokens besides cache reads in the used intervals');
+  const ols = olsOrigin(used.map((p) => [p.read, p.rest]), used.map((p) => p.y));
+  res.gram_det = r3(ols.gramDet);
+  if (ols.collinear) return keep('cache reads and the rest grow in step in every interval (collinear)');
+  if (ols.singular) return keep('too few intervals or a singular system');
+  const [kr, ks] = ols.k;
+  const [[vr, c], [, vs]] = ols.cov;
+  res.k_read = r3(kr);
+  res.k_rest = r3(ks);
+  res.k_read_se = r3(Math.sqrt(Math.max(0, vr)));
+  res.k_rest_se = r3(Math.sqrt(Math.max(0, vs)));
+  res.residual_pct = r3(Math.sqrt(ols.rss / ols.n));
+  if (!(kr > 0) || !(ks > 0)) return keep(`coefficient not plausible (≤ 0): read ${r3(kr)}, rest ${r3(ks)}`);
+  const w = kr / ks;
+  const se = w * Math.sqrt(Math.max(0, vr / kr ** 2 + vs / ks ** 2 - (2 * c) / (kr * ks)));
+  res.w_read = Math.round(w * 1e4) / 1e4;
+  res.se = Math.round(se * 1e4) / 1e4;
+  if (!(se < maxRelSe * w)) return keep(`error ${res.se} is not below ${maxRelSe * 100} % of ${res.w_read}`);
+  res.accepted = true;
   return res;
 }
 
@@ -438,20 +499,30 @@ export function burnStats(stats, k, byModel = {}) {
 }
 
 /** The whole calibration from log rows and loaded agents. Pure apart from its inputs. */
-export function calibrate({ rows, agents, sessions, foreignTimes = [], now = Date.now(), notes = [] }) {
-  const stats = agents.map(agentStats).filter(Boolean);
-  const timed = [];
+export function calibrate({ rows, agents, sessions, foreignTimes = [], now = Date.now(), notes = [], priceWeights = false }) {
+  const parts = [];
   let untimed = 0;
   for (const a of agents) {
     const ttl = ttlOf(a.type);
     for (const m of a.messages) {
-      if (Number.isFinite(m.t)) timed.push({ t: m.t, w: weighted(m.usage, ttl), fam: familyOf(m.model) });
+      if (Number.isFinite(m.t)) parts.push({ t: m.t, fam: familyOf(m.model), ...weightedParts(m.usage, ttl) });
       else untimed++;
     }
   }
   if (untimed) notes.push(`${untimed} message(s) without a timestamp are left out of the fit (a ctx-mirror copy without timestamps?)`);
   const readings = readingsFrom(rows, sessions);
   const intervals = buildIntervals(readings);
+  const withW = (wr) => parts.map((m) => ({ ...m, w: m.rest + m.read * wr }));
+  let rw = null;
+  if (!priceWeights) {
+    rw = fitReadWeight(intervals, withW(WEIGHTS.cache_read), foreignTimes);
+    if (rw.note && rw.intervals > 0) notes.push(rw.note); // no interval at all: the pct_per_mtok note says so
+  }
+  const weights = rw?.accepted
+    ? { ...WEIGHTS, cache_read: rw.w_read, fitted: true, cache_read_se: rw.se, cache_read_price: WEIGHTS.cache_read }
+    : { ...WEIGHTS, fitted: false };
+  const timed = withW(weights.cache_read);
+  const stats = agents.map((a) => agentStats(a, weights)).filter(Boolean);
   const fit = fitRate(intervals, timed, foreignTimes);
   if (fit.pct_per_mtok === null) notes.push(`no usable interval of at least ${MIN_POINTS} points: pct_per_mtok needs more readings`);
   const mf = fitRateByModel(intervals, timed, foreignTimes);
@@ -461,7 +532,8 @@ export function calibrate({ rows, agents, sessions, foreignTimes = [], now = Dat
     version: 1,
     created_at: new Date(now).toISOString(),
     sessions,
-    weights: { ...WEIGHTS, fitted: false },
+    weights,
+    ...(rw ? { read_weight_fit: rw } : {}),
     agents: groupStats(stats),
     pct_per_mtok: fit.pct_per_mtok,
     residual_pct: fit.residual_pct,
@@ -486,7 +558,7 @@ export function calibrate({ rows, agents, sessions, foreignTimes = [], now = Dat
 }
 
 function parseArgs(argv) {
-  const a = { log: null, sessionId: null, transcripts: null, out: null, write: true };
+  const a = { log: null, sessionId: null, transcripts: null, out: null, write: true, priceWeights: false };
   const val = (k, v) => {
     if (v === undefined || v.startsWith('--')) throw new Error(`${k} needs a value`);
     return v;
@@ -498,6 +570,7 @@ function parseArgs(argv) {
     else if (k === '--transcripts') a.transcripts = val(k, argv[++i]);
     else if (k === '--out') a.out = val(k, argv[++i]);
     else if (k === '--no-write') a.write = false;
+    else if (k === '--price-weights') a.priceWeights = true;
     else throw new Error(`unknown argument: ${k}`);
   }
   if (!a.log) throw new Error('--log <usage-log.jsonl> is required');
@@ -524,7 +597,7 @@ export function runCli(argv = process.argv.slice(2), env = process.env) {
     if (got) agents.push(...got);
     else notes.push(`no transcripts for session ${s} under ${tdir} (sandbox without ~/.claude/projects? pass the ctx-mirror folder as --transcripts)`);
   }
-  const res = calibrate({ rows, agents, sessions, foreignTimes: foreignSnapshotTimes(snapshotDir(env), sessions), notes });
+  const res = calibrate({ rows, agents, sessions, foreignTimes: foreignSnapshotTimes(snapshotDir(env), sessions), notes, priceWeights: a.priceWeights });
   if (a.write) {
     const out = a.out ?? path.join(resolveConfigDir(env), 'nestor', 'calibration.json');
     try {

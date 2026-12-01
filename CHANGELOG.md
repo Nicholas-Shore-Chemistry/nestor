@@ -12,6 +12,10 @@
   the others share one free rest coefficient; collinear shares and coefficients at or below zero are reported, not
   fitted. `burn_pct` uses an agent's own family coefficient when fitted. The
   blended `pct_per_mtok` is unchanged (#44).
+- Fitted cache-read weight: `calibrate.mjs` fits the cache-read weight from the data (cache reads against the other
+  tokens at price ratios) instead of the price ratio 0.1, and uses it for every figure when the fit is not collinear,
+  positive and its error is below 50 % of the value (`weights.fitted`, `cache_read_se`, `read_weight_fit`); otherwise
+  0.1 stays with a note. `--price-weights` gives the old output (#44).
 
 ## 0.3.0
 
