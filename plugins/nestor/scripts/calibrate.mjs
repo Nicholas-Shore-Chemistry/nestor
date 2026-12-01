@@ -16,8 +16,8 @@
 //   least MIN_POINTS points. Intervals are dropped when another session's snapshot was updated inside them
 //   (another session spent usage) or when the run's sessions spent nothing in them. residual_pct is the RMS error.
 // - pct_per_mtok_by_model: the same fit with one coefficient per model family (opus, sonnet, haiku) that has tokens
-//   in at least MIN_MODEL_INTERVALS used intervals; other families' tokens are priced at the blended rate. null where
-//   not fitted, or for all when the families' shares are nearly the same in every interval (collinear: a note).
+//   in at least MIN_MODEL_INTERVALS used intervals; other families' tokens share one free rest coefficient. null where
+//   not fitted, not plausible (≤ 0), or for all when the shares are nearly the same in every interval (collinear).
 //   pct_per_mtok_se: their standard errors. model_fit: intervals per family, residual, collinearity.
 // - burn_pct: percent of the 5h window per finished sub-orchestrator, worker, Opus agent and grunt (median, p90),
 //   each agent at its own family's coefficient when fitted, else at the blended one.
@@ -352,43 +352,68 @@ function det(a) {
 }
 
 /**
- * Per-family fit: dpct ≈ Σ k_f · mtok_f + k_blend · mtok_rest, through the origin. A family gets its own k_f when it
- * has tokens in at least `minIntervals` used intervals; the rest (other families, unknown model) is priced at the
- * blended `kBlend` and moved to the left side. Standard errors from σ² (XᵀX)⁻¹ with σ² = RSS / (n − p).
- * Collinear columns (normalised Gram determinant below COLLINEAR_DET) are reported, not fitted.
+ * Per-family fit: dpct ≈ Σ k_f · mtok_f + k_rest · mtok_rest, through the origin. A family gets its own k_f when it
+ * has tokens in at least `minIntervals` used intervals; the rest (other families, unknown model) gets one free
+ * nuisance coefficient, so it cannot bias the fitted families (not reported; its share is `rest_share`).
+ * Standard errors from σ² (XᵀX)⁻¹ with σ² = RSS / (n − p). Collinear columns (normalised Gram determinant below
+ * COLLINEAR_DET) are reported, not fitted. A coefficient ≤ 0 is not plausible: null, with a note.
  */
-export function fitRateByModel(intervals, messages, foreignTimes = [], { kBlend = null, minIntervals = MIN_MODEL_INTERVALS } = {}) {
+export function fitRateByModel(intervals, messages, foreignTimes = [], { minIntervals = MIN_MODEL_INTERVALS } = {}) {
   const { used } = selectIntervals(intervals, messages, foreignTimes);
   const nullFams = () => Object.fromEntries(FAMILIES.map((f) => [f, null]));
   const counts = Object.fromEntries(FAMILIES.map((f) => [f, used.filter((p) => (p.by[f] ?? 0) > 0).length]));
   const fams = FAMILIES.filter((f) => counts[f] >= minIntervals);
-  const res = { k: nullFams(), se: nullFams(), intervals: counts, fitted: fams, residual_pct: null, gram_det: null, collinear: false, note: null };
+  const res = {
+    k: nullFams(),
+    se: nullFams(),
+    intervals: counts,
+    fitted: [],
+    rest_share: null,
+    residual_pct: null,
+    gram_det: null,
+    collinear: false,
+    note: null,
+  };
   if (!fams.length) return res;
   const rest = (p) => Object.entries(p.by).reduce((s, [f, x]) => (fams.includes(f) ? s : s + x), 0);
-  if (!Number.isFinite(kBlend) && used.some((p) => rest(p) > 0)) return res;
-  const X = used.map((p) => fams.map((f) => p.by[f] ?? 0));
-  const y = used.map((p) => p.y - (Number.isFinite(kBlend) ? kBlend * rest(p) : 0));
-  const n = X.length, q = fams.length;
-  const G = fams.map((_, i) => fams.map((_, j) => X.reduce((s, row) => s + row[i] * row[j], 0)));
-  const norm = G.map((row, i) => row.map((g, j) => g / Math.sqrt(G[i][i] * G[j][j])));
+  const total = used.reduce((s, p) => s + p.x, 0);
+  const restTotal = used.reduce((s, p) => s + rest(p), 0);
+  res.rest_share = r3(total > 0 ? restTotal / total : 0);
+  const cols = restTotal > 0 ? [...fams, 'rest'] : fams;
+  const X = used.map((p) => cols.map((f) => (f === 'rest' ? rest(p) : (p.by[f] ?? 0))));
+  const y = used.map((p) => p.y);
+  const n = X.length, q = cols.length;
+  const G = cols.map((_, i) => cols.map((_, j) => X.reduce((s, row) => s + row[i] * row[j], 0)));
+  const d = G.map((row, i) => Math.sqrt(row[i]));
+  const norm = G.map((row, i) => row.map((g, j) => g / (d[i] * d[j])));
   const gd = det(norm);
   res.gram_det = r3(gd);
   if (q > 1 && !(gd >= COLLINEAR_DET)) {
     res.collinear = true;
-    res.fitted = [];
-    res.note = `per-model fit skipped: ${fams.join(' and ')} token shares are nearly the same in every interval (collinear)`;
+    res.note = `per-model fit skipped: ${cols.join(' and ')} token shares are nearly the same in every interval (collinear)`;
     return res;
   }
-  const inv = invert(G);
-  if (!inv || n <= q) return { ...res, fitted: [] };
-  const Xty = fams.map((_, i) => X.reduce((s, row, r) => s + row[i] * y[r], 0));
+  const invN = invert(norm);
+  if (!invN || n <= q) {
+    res.note = 'per-model fit skipped: too few intervals or a singular system';
+    return res;
+  }
+  const inv = invN.map((row, i) => row.map((v, j) => v / (d[i] * d[j])));
+  const Xty = cols.map((_, i) => X.reduce((s, row, r) => s + row[i] * y[r], 0));
   const k = inv.map((row) => row.reduce((s, v, j) => s + v * Xty[j], 0));
   const rss = X.reduce((s, row, r) => s + (y[r] - row.reduce((t, v, j) => t + v * k[j], 0)) ** 2, 0);
   const sigma2 = rss / (n - q);
+  const bad = [];
   fams.forEach((f, i) => {
+    if (!(k[i] > 0)) {
+      bad.push(`${f} ${r3(k[i])}`);
+      return;
+    }
     res.k[f] = r3(k[i]);
     res.se[f] = r3(Math.sqrt(Math.max(0, sigma2 * inv[i][i])));
+    res.fitted.push(f);
   });
+  if (bad.length) res.note = `per-model coefficient not plausible (≤ 0), left null: ${bad.join(', ')}`;
   res.residual_pct = r3(Math.sqrt(rss / n));
   return res;
 }
@@ -404,7 +429,7 @@ function category(s) {
 /** Burn per category; `byModel` (family -> coefficient or null) overrides the blended `k` for its family. */
 export function burnStats(stats, k, byModel = {}) {
   const out = {};
-  const kOf = (s) => (Number.isFinite(byModel[familyOf(s.model)]) ? byModel[familyOf(s.model)] : k);
+  const kOf = (s) => (byModel[familyOf(s.model)] > 0 ? byModel[familyOf(s.model)] : k);
   for (const c of ['sub_orchestrator', 'worker', 'opus', 'grunt']) {
     const xs = Number.isFinite(k) ? stats.filter((s) => s.finished && category(s) === c).map((s) => (s.weighted / 1e6) * kOf(s)) : [];
     out[c] = { n: xs.length, median: r3(median(xs)), p90: r3(p90(xs)) };
@@ -429,7 +454,7 @@ export function calibrate({ rows, agents, sessions, foreignTimes = [], now = Dat
   const intervals = buildIntervals(readings);
   const fit = fitRate(intervals, timed, foreignTimes);
   if (fit.pct_per_mtok === null) notes.push(`no usable interval of at least ${MIN_POINTS} points: pct_per_mtok needs more readings`);
-  const mf = fitRateByModel(intervals, timed, foreignTimes, { kBlend: fit.pct_per_mtok });
+  const mf = fitRateByModel(intervals, timed, foreignTimes);
   if (mf.note) notes.push(mf.note);
   const ats = rows.map((r) => Date.parse(r.at ?? '')).filter(Number.isFinite);
   return {
@@ -446,6 +471,7 @@ export function calibrate({ rows, agents, sessions, foreignTimes = [], now = Dat
       fitted: mf.fitted,
       intervals: mf.intervals,
       min_intervals: MIN_MODEL_INTERVALS,
+      rest_share: mf.rest_share,
       residual_pct: mf.residual_pct,
       gram_det: mf.gram_det,
       collinear: mf.collinear,

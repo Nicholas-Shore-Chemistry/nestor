@@ -275,9 +275,10 @@ object, also written to `<config>/nestor/calibration.json`:
   run spent nothing in it. `residual_pct` is the fit's RMS error.
 - `pct_per_mtok_by_model`: the same fit with one coefficient per model family (`opus`, `sonnet`, `haiku`), with
   their standard errors in `pct_per_mtok_se`. A family gets its own coefficient only when it has tokens in at least
-  30 used intervals; tokens of the other families are priced at the blended `pct_per_mtok`. When the families' shares
-  are nearly the same in every interval, the columns are collinear and nothing is fitted (a note says so).
-  `model_fit` lists the intervals per family, the fit's residual and the collinearity measure (`gram_det`, 1 for
+  30 used intervals; tokens of the other families share one free rest coefficient (not reported), so they cannot bias
+  the fitted ones. A coefficient at or below zero is left null with a note. When the shares are nearly the same in
+  every interval, the columns are collinear and nothing is fitted (a note says so). `model_fit` lists the intervals
+  per family, the rest's share of the tokens, the fit's residual and the collinearity measure (`gram_det`, 1 for
   independent columns, below 0.02 counts as collinear). `pct_per_mtok` itself is unchanged.
 - `burn_pct`: percent of the window per finished sub-orchestrator, worker, Opus agent and grunt (median, p90), each
   agent at its own family's coefficient when that is fitted, else at the blended one.
