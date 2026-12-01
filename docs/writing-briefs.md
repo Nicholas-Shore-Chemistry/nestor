@@ -6,7 +6,8 @@ alone: assume no memory of earlier work and no chat history. You start a run wit
 ## What a brief holds
 
 1. A header box for the sub-orchestrator. The pathway (`Pathway: slow` or `Pathway: fast`), the model and effort
-   for each kind of agent, and where a review is wanted. Add `Grunt: off` here if this run should not use a grunt.
+   for each kind of agent, and where a review is wanted. Add `Grunt: off` here if this run should not use a grunt,
+   and `Minors: fix` if minor review findings must be fixed within this work package (see below).
    Name the work package here too. Keep the box within the brief's first 20 lines: the controller reads only those
    and leaves the rest to the sub-orchestrator.
 2. Goal. One or two sentences: what exists when the work is done.
@@ -63,6 +64,20 @@ worker to stop and report.
 A brief that says `Grunt: off` turns the grunt off for the run, whatever the config says. Without that line the
 config decides: `grunt.controller` and `grunt.subOrch`. Name the mechanical chains in a task (a test run, a scan, a
 polling loop) if you want a grunt to take them; the sub-orchestrator decides what to hand over.
+
+## Minor review findings
+
+A review that finds only minor issues starts no fix agent of its own. The sub-orchestrator adds the findings to the
+next task brief of the work package that has not been dispatched yet, and keeps them in its handoff until then. After
+the last task it fixes the few-line ones itself and runs the tests; the rest, and any fix it was not allowed to make,
+end up as one line `CARRIED MINORS: HANDOFF-<wp>-review<n>.md <finding numbers>` in the status file and in its reply.
+The line names the review's handoff file, so whoever picks the findings up can read them there. A security-relevant
+minor always goes through the fix loop.
+
+When you write the next brief of the same work stream, look for a `CARRIED MINORS:` line in the status file and fold
+those findings into the brief's first task. In a queue the controller passes the line on to the next entry's
+sub-orchestrator by itself. Put `Minors: fix` in the header box if this work package must finish with no open
+minors: then every minor goes through the fix loop as before.
 
 ## Spawn heads
 
