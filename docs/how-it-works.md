@@ -23,7 +23,8 @@ A run has three kinds of agent.
 
 - The controller is your main session. `/nestor:run <brief>` turns it into one.
 - The sub-orchestrator is `nestor:nestor`, an Opus agent that runs one work package. It dispatches workers and
-  reviewers, waits for them, and hands back one of five words.
+  reviewers, waits for them, and hands back one of five words. Before `WP-DONE` it sends the project's or the brief's
+  closing steps to one Sonnet `general-purpose` agent (see `writing-briefs.md`, "Closing steps").
 - Workers and reviewers do the work. Ordinary ones are normal agent types. `nestor:worker` is for a worker that
   waits on an external job for more than 5 minutes. It has only `Bash`, `Read`, `Edit`, `Write`, `Glob` and `Grep`,
   which keeps its start-up context small; a task that needs MCP tools, web access or skills goes to an ordinary agent

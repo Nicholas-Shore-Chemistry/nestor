@@ -2,6 +2,10 @@
 
 ## 0.3.0 (unreleased)
 
+- Closing steps: admin work after a finished work package (a status update, a progress line) goes in a
+  `## Closing steps` section of the project's `rules.md` or a brief's `Closing:` section. Before `WP-DONE` the
+  sub-orchestrator sends it as one task to a Sonnet `general-purpose` agent; a failed step is an open point in the
+  handoff, not a change of return word. `workflow.md` §2, docs in `writing-briefs.md` (#39).
 - Usage gate: `weekly.start` now holds back new work packages only (`--action orch`); workers and Opus agents of a
   started one go on until `weekly.stop`, which still stops every action. On a weekly block `resets_at` and
   `wait_min` are the weekly reset (the later reset when the 5-hour line blocks too), every result carries

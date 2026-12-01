@@ -4,11 +4,9 @@ How a task is planned, briefed, built, checked and recorded. Values come from th
 
 ## 1. Short contexts
 Usage is turns times context size: every turn re-reads the whole context. **Short-lived contexts beat clever
-routing**: split work so that no context grows large. **Restart instead of carrying on**: a fresh agent costs its
-start-up context once, a large context its full size on every turn; hand over through files (brief, handoff, status
-file), never through chat history. **Output is the expensive token type**: don't echo files, diffs or code back
-without need; reports go to files, replies stay at most 15 lines. Put task detail in briefs, not
-standing rules.
+routing**: split work so that no context grows large. **Restart instead of carrying on**: hand over through files
+(brief, handoff, status file), never chat history. **Output is the expensive token type**: don't echo files, diffs
+or code; reports go to files, replies at most 15 lines; task detail goes in briefs.
 
 ## 2. The loop
 - **Plan.** Read the spec and the existing code. Break the work into atomic tasks that can each be checked on their
@@ -21,7 +19,7 @@ standing rules.
 - **Implement.** The worker writes the code, runs the tests, commits and writes its report into its handoff file,
   `<project>/orchestration/HANDOFF-<wp>-<task>.md` (a reviewer: `HANDOFF-<wp>-review<n>.md`). At `worker.stopTurns`
   turns, or earlier if its context nears autocompact, it stops, writes the handoff (done, open, next step) and reports.
-  The orchestrator sends a fresh agent with the handoff, never a continuation of the old one.
+  A fresh agent takes over from the handoff, never the old one resumed.
 - **Worker rules**, for agent types that never see these files: put them into the run's shared rules file
   (`<project>/orchestration/rules.md`): the stop with handoff, replies at most 15 lines, filtered test output and the
   command rule; put the command rule into every worker and reviewer brief as well. The command rule: each
@@ -38,6 +36,9 @@ standing rules.
   Opus, or medium to high effort). At fix round 4, return `BLOCKED`. Split a final-review fix wave into one dispatch
   per finding group: minor findings to Sonnet, security findings to Opus.
 - **Record.** A line in the project's own status file at every merge.
+- **Closing steps**, before `WP-DONE` only: send `rules.md`'s `## Closing steps` and the brief's `Closing:` as one
+  task to `general-purpose`, Sonnet, low effort, with WP code, merges and handoff path; never the grunt or
+  `nestor:worker`. A failed step is an open point in handoff and reply; the return word stands.
 
 ## 3. Model and effort
 Pick the cheapest seat that gets the task right the first time. **Lower effort before changing model.** Always pass
@@ -58,9 +59,8 @@ Pick the cheapest seat that gets the task right the first time. **Lower effort b
 ## 4. Parallel work, commands and denials
 - Parallel work (`core.md` §2) saves wall clock time, not usage, and it raises the 5h peak.
 - A denied action is a result: stop and report it. Never reach the same result another way.
-- Every command an agent runs is a single plain command, and NestOr's own steps use only `node`, `git` or
-  `sleep <n>`: no `&&`, `;`, pipes, `$(...)`, redirections, `cd` or `VAR=value` prefixes, no `mkdir`, `ls`,
-  `cat`, `test`, `pwd` or `date`; read files with the Read tool (a headless run denies the rest).
+- NestOr's own steps keep the command rule (§2), no `mkdir`, `ls`, `cat`, `test`, `pwd` or `date`; read
+  files with the Read tool (a headless run denies the rest).
   The usage gate creates `orchestration/` itself and prints `now`.
 - In `<project>/orchestration/` an orchestrator writes only `HANDOFF-*.md`, `STATUS.md` and `rules.md`, the three
   names the run skill pre-approves. The gate writes its own log; no agent writes it.

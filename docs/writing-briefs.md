@@ -93,6 +93,29 @@ word:
 A task that fails its review gets fix rounds. At round 3 the work moves up one tier (Sonnet to Opus, or medium to high
 effort). At round 4 the sub-orchestrator returns `BLOCKED`.
 
+## Closing steps
+
+Admin work that follows a finished work package (a status on a project board, a line in a progress file, a note
+elsewhere) can be handed down instead of left to you. Closing steps go in one of two places:
+
+- a `## Closing steps` section in `<project>/orchestration/rules.md`, for every work package of the project;
+- a `Closing:` section in a brief, for that brief only.
+
+With neither, nothing happens. After its last merge and before it writes `WP-DONE`, the sub-orchestrator sends the
+steps as one task to a `general-purpose` agent on Sonnet at low effort, with the work package code, what was merged
+and the handoff path. It runs them only on `WP-DONE`, never on `ROTATE`, `WAIT`, `LIMIT` or `BLOCKED`.
+
+- Write each step so that it is scripted, has one result that can be checked, and needs no judgment: "append
+  `<wp> done <date>` to `docs/PROGRESS.md`", "post the status note `<wp>: done` with tool X".
+- The agent is an ordinary agent type on purpose. The grunt never runs closing steps: the MCP guard blocks its MCP
+  writes. `nestor:worker` has no MCP tools.
+- A step that calls an MCP write tool needs an allow rule for that tool in the project's `.claude/settings.json`. The
+  agent runs in the background and can't answer a permission prompt, so without the rule the call is denied.
+- A failed or denied step does not change the return word. It shows as one open point in the handoff and the reply,
+  and you take it from there. There is no fix loop for closing steps.
+
+The docs of the tool you report to may give a ready snippet for the project rules file.
+
 ## Example
 
 A toy brief for a small task.
