@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { cfgDir, iso } from './gate-helpers.mjs';
+import { cfgDir } from './gate-helpers.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SCRIPT = path.join(ROOT, 'tools', 'launcher', 'nestor-next.sh');
@@ -78,13 +78,26 @@ test('weekly block waits until the weekly reset (wreset), not the 5h one', { ski
   assert.equal(decision(r.stdout), 'wait');
   const w = waitMin(r.stdout);
   assert.ok(w >= 48 * 60 + 2 && w <= 48 * 60 + 4, `wait_min ${w}`);
-  assert.ok(r.stdout.includes(`start_at=${iso(weekReset + 2 * MIN).slice(0, 15)}`), r.stdout);
+  const at = Date.parse(r.stdout.match(/start_at=(\S+)/)[1].replace('Z', ':00Z'));
+  assert.ok(at >= weekReset + MIN && at <= weekReset + 4 * MIN, r.stdout);
 });
 
 test('a passed reset starts at once', { skip }, () => {
   const r = run([{ five: 70, updated: Date.now() - 6 * HOUR, reset: Date.now() - 30 * MIN }]);
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /needs_reading=1/);
+  assert.equal(decision(r.stdout), 'start');
+});
+
+test('a symlinked script still finds the plugin next to its real file', { skip }, () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'nestor-next-link-'));
+  fs.symlinkSync(SCRIPT, path.join(d, 'nestor-next'));
+  const proj = project();
+  const r = spawnSync('bash', [path.join(d, 'nestor-next'), proj, 'orchestration/QUEUE.md', '--dry-run'], {
+    encoding: 'utf8',
+    env: { ...process.env, CLAUDE_CONFIG_DIR: cfgDir([{ five: 20 }]), NESTOR_ROOT: '' },
+  });
+  assert.equal(r.status, 0, r.stderr);
   assert.equal(decision(r.stdout), 'start');
 });
 
@@ -107,6 +120,9 @@ test('bad arguments exit 2 before reading the gate', { skip }, () => {
   assert.equal(bad([proj, 'orchestration/QUEUE.md', '--path', 'turbo']).status, 2);
   assert.equal(bad([proj, 'orchestration/QUEUE.md', '--bogus']).status, 2);
   assert.equal(bad([proj, 'orchestration/QUEUE.md', '--max-wait-h', '0']).status, 2);
+  assert.equal(bad([proj, 'orchestration/QUEUE.md', '--path']).status, 2);
+  fs.writeFileSync(path.join(proj, 'orchestration', 'A B.md'), '# brief\n');
+  assert.match(bad([proj, 'orchestration/A B.md']).stderr, /must not contain spaces/);
   const noRoot = bad([proj, 'orchestration/QUEUE.md', '--root', path.join(proj, 'none')]);
   assert.equal(noRoot.status, 2);
   assert.match(noRoot.stderr, /no usage gate/);

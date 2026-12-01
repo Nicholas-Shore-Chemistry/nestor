@@ -40,8 +40,9 @@ Keeping the host awake: the script takes no sleep lock of its own. Before its fi
 `nestor-awake` heartbeat ([tools/keep-awake](../keep-awake/README.md), file `gate.awakeFile`). Without one it says once
 that the host may sleep, and waits anyway.
 
-Exit codes: the session's own when it started; 0 for a dry run; 2 for a bad argument, a missing gate or a gate
-`ERROR`; 3 when the start is beyond `--max-wait-h`.
+Exit codes: the session's own when it started; 0 for a dry run; 2 for a bad argument (also a brief or queue path
+with a space), a missing gate, a gate `ERROR` or a blocking verdict without a reset time; 3 when the start is beyond
+`--max-wait-h`.
 
 ## Install
 

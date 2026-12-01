@@ -29,13 +29,14 @@ EOF
 }
 
 die() { echo "nestor-next: $1" >&2; exit "${2:-2}"; }
+need() { [ "$1" -ge 2 ] || die "$2 needs a value"; }
 
 POS=()
 while [ $# -gt 0 ]; do
   case "$1" in
-    --path) PATHWAY=${2:?--path needs slow or fast}; shift 2 ;;
-    --max-wait-h) MAX_WAIT_H=${2:?--max-wait-h needs a number}; shift 2 ;;
-    --root) ROOT=${2:?--root needs a folder}; shift 2 ;;
+    --path) need $# "$1"; PATHWAY=$2; shift 2 ;;
+    --max-wait-h) need $# "$1"; MAX_WAIT_H=$2; shift 2 ;;
+    --root) need $# "$1"; ROOT=$2; shift 2 ;;
     --dry-run) DRY=1; shift ;;
     -h|--help) usage; exit 0 ;;
     --) shift; EXTRA=("$@"); break ;;
@@ -51,9 +52,17 @@ case "$PATHWAY" in slow|fast) ;; *) die '--path must be slow or fast' ;; esac
   die '--max-wait-h must be a positive number'
 [ -d "$PROJECT" ] || die "no project folder: $PROJECT"
 ( cd "$PROJECT" && [ -f "$RUN_PATH" ] ) || die "no brief or queue file $RUN_PATH in $PROJECT"
+# The path goes into the prompt `/nestor:run <path>` as text, where a space would split it.
+case "$RUN_PATH" in *[[:space:]]*) die 'the brief or queue path must not contain spaces' ;; esac
 
 if [ -z "$ROOT" ]; then
-  here=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)
+  # Follow symlinks by hand (no readlink -f on older macOS).
+  src=${BASH_SOURCE[0]}
+  while [ -L "$src" ]; do
+    link=$(readlink "$src")
+    case "$link" in /*) src=$link ;; *) src=$(dirname "$src")/$link ;; esac
+  done
+  here=$(cd -P "$(dirname "$src")" && pwd)
   ROOT=$here/../../plugins/nestor
 fi
 GATE=$ROOT/scripts/usage-gate.mjs
@@ -70,8 +79,8 @@ check_awake() {
   [ "$awake_checked" = 1 ] && return 0
   awake_checked=1
   local file at now_ms
-  file=$(node "$ROOT/scripts/config.mjs" --show 2>/dev/null | sed -n 's/^gate\.awakeFile = \(.*\) ([a-z]*)$/\1/p')
-  file=${file:-/tmp/nestor-awake.json}
+  file=$(node "$ROOT/scripts/config.mjs" --show 2>/dev/null | sed -n 's/^gate\.awakeFile = \(.*\) ([^()]*)$/\1/p')
+  case "$file" in /*) ;; *) file=/tmp/nestor-awake.json ;; esac
   at=$(head -c 1024 "$file" 2>/dev/null | grep -o '"at": *[0-9]*' | grep -o '[0-9]*$' || true)
   now_ms=$(( $(date +%s) * 1000 ))
   if [ -n "$at" ] && [ $(( now_ms - at )) -lt 120000 ] && [ $(( at - now_ms )) -lt 120000 ]; then
@@ -113,6 +122,7 @@ while :; do
   # Sleep in short steps against the wall clock, so a host that slept wakes up on time.
   while [ "$(date +%s)" -lt "$start_at" ]; do
     left=$(( start_at - $(date +%s) ))
+    [ "$left" -gt 0 ] || break
     sleep $(( left < TICK_S ? left : TICK_S ))
   done
 done
