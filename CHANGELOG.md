@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.0 (unreleased)
+## 0.3.0
 
 - Brief queue: `/nestor:run` takes a queue file (`orchestration/QUEUE*.md`, first line `# NestOr queue`, one
   `- [ ] <brief>` per line) and runs the briefs in order in one controller session, waiting across window resets
@@ -20,7 +20,6 @@
   `wait_min` are the weekly reset (the later reset when the 5-hour line blocks too), every result carries
   `weekly_resets_at`, a non-`GO` `--brief` line adds `wreset=`, and a `--wait` under a weekly block no longer ends at
   a 5-hour reset (#40).
-
 - `nestor-awake`: the heartbeat and status screen now show at least once, even when the end time passes during
   start-up. A very short `--max-hours` on a slow machine could end without either, which made a test fail at random
   on CI.
