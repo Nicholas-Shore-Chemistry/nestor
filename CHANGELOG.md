@@ -6,6 +6,11 @@
   `## Closing steps` section of the project's `rules.md` or a brief's `Closing:` section. Before `WP-DONE` the
   sub-orchestrator sends it as one task to a Sonnet `general-purpose` agent; a failed step is an open point in the
   handoff, not a change of return word. `workflow.md` §2, docs in `writing-briefs.md` (#39).
+- Usage gate: `weekly.start` now holds back new work packages only (`--action orch`); workers and Opus agents of a
+  started one go on until `weekly.stop`, which still stops every action. On a weekly block `resets_at` and
+  `wait_min` are the weekly reset (the later reset when the 5-hour line blocks too), every result carries
+  `weekly_resets_at`, a non-`GO` `--brief` line adds `wreset=`, and a `--wait` under a weekly block no longer ends at
+  a 5-hour reset (#40).
 
 - `nestor-awake`: the heartbeat and status screen now show at least once, even when the end time passes during
   start-up. A very short `--max-hours` on a slow machine could end without either, which made a test fail at random
