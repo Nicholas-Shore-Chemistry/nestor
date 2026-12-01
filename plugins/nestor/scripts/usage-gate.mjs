@@ -4,7 +4,7 @@
 // Facts and a verdict; no model involved.
 //
 //   node usage-gate.mjs --path slow|fast --action orch|worker|opus [--wait] [--max-wait-min n]
-//                       [--poll-sec n] [--log <file>] [--brief]
+//                       [--poll-sec n] [--log <file>] [--brief] [--lower-bound]
 //                       [--event <e>] [--tag <tag>] [--session-id <id>]
 //
 // --event, --tag and --session-id go into the log line only (scripts/calibrate.mjs reads them):
@@ -12,6 +12,8 @@
 // CLAUDE_CODE_SESSION_ID. They never change the verdict or stdout.
 //
 // --brief prints one short line instead of the JSON (see briefLine); tick.mjs adds the context fields.
+// --lower-bound (for tools/launcher, outside a session): a stale 5h reading of a window that has not reset is a
+// lower bound, so one that already blocks gives NO-START or STOP (fresh: false); one that does not stays NO-DATA.
 //
 // Verdicts (stdout, one JSON line): GO (exit 0), NO-START (10), STOP (11), NO-DATA (12), ERROR (2).
 // Weekly: NO-START at weekly.start for --action orch only (no new work package), STOP at weekly.stop for every
@@ -104,7 +106,7 @@ function windowReading(snaps, key, now, freshMs) {
  * Gate verdict for one spawn. `config` is a loaded NestOr config (see lib/nestor-config.mjs).
  * Returns a GateResult; `config_source` is filled in by the caller that loaded the config.
  */
-export function evaluate({ pathway = 'slow', action = 'worker', now = Date.now(), dir, config = DEFAULTS, configSource = null } = {}) {
+export function evaluate({ pathway = 'slow', action = 'worker', now = Date.now(), dir, config = DEFAULTS, configSource = null, lowerBound = false } = {}) {
   const base = {
     verdict: null,
     reason: null,
@@ -185,23 +187,27 @@ export function evaluate({ pathway = 'slow', action = 'worker', now = Date.now()
 
   if (!five) return week ? noData('no 5h window in rate limits', HINTS.noFiveHour) : noData('no usage windows in rate limits', HINTS.noWindows);
   if (week?.passed) return needsReading('weekly');
-  if (weekBlock && (five.passed || !five.fresh)) return weekly(weekBlock);
+  // --lower-bound: usage only rises, so a stale 5h reading that already blocks still blocks.
+  const fiveLow = lowerBound && !five.passed && !five.fresh && five.pct >= th[action];
+  if (weekBlock && (five.passed || (!five.fresh && !fiveLow))) return weekly(weekBlock);
   if (five.passed) return needsReading('5h');
-  if (!five.fresh) return noData('snapshot stale', HINTS.stale);
+  if (!five.fresh && !fiveLow) return noData('snapshot stale', HINTS.stale);
 
-  res.kill_workers = five.pct >= config.fiveHour.killWorkers;
+  // A stale lower bound kills nothing: no session is running to kill workers in.
+  res.kill_workers = !fiveLow && five.pct >= config.fiveHour.killWorkers;
+  const low = fiveLow ? ' (stale 5h, lower bound)' : '';
   const weekTxt = week ? `${week.pct}%` : '?';
   const fiveStop = five.pct >= th.stop;
   const fiveBlock = five.pct >= th[action];
   // Both lines blocking: report the later reset, the first time both can have cleared.
   const both = (b) => (week.reset > five.reset ? weekly(b) : { ...res, ...b });
   if (fiveStop || weekBlock?.verdict === 'STOP') {
-    const b = { verdict: 'STOP', reason: `5h ${five.pct}% (stop ${th.stop}%), 7d ${weekTxt} (stop ${wk.stop}%)` };
+    const b = { verdict: 'STOP', reason: `5h ${five.pct}% (stop ${th.stop}%), 7d ${weekTxt} (stop ${wk.stop}%)${low}` };
     if (!weekBlock) return { ...res, ...b };
     return fiveBlock ? both(b) : weekly(b);
   }
   if (fiveBlock) {
-    const b = { verdict: 'NO-START', reason: `5h ${five.pct}% >= ${th[action]}% (${action})` };
+    const b = { verdict: 'NO-START', reason: `5h ${five.pct}% >= ${th[action]}% (${action})${low}` };
     return weekBlock ? both(b) : { ...res, ...b };
   }
   if (weekBlock) return weekly(weekBlock);
@@ -219,11 +225,12 @@ export function configNote(loaded) {
 }
 
 /** evaluate() with the config loaded from env and the config note applied to the reason. */
-export function evaluateWithConfig({ pathway, action, now = Date.now(), env = process.env, loaded = loadConfig(env) }) {
+export function evaluateWithConfig({ pathway, action, now = Date.now(), env = process.env, loaded = loadConfig(env), lowerBound = false }) {
   const res = evaluate({
     pathway,
     action,
     now,
+    lowerBound,
     dir: snapshotDir(env),
     config: loaded.config,
     configSource: loaded.source,
@@ -290,6 +297,7 @@ function parseArgs(argv, config) {
     event: null,
     tag: null,
     sessionId: null,
+    lowerBound: false,
   };
   const num = (k, v) => {
     const n = Number(v);
@@ -309,6 +317,7 @@ function parseArgs(argv, config) {
     else if (k === '--poll-sec') a.pollSec = num(k, argv[++i]);
     else if (k === '--log') a.log = val(k, argv[++i]);
     else if (k === '--brief') a.brief = true;
+    else if (k === '--lower-bound') a.lowerBound = true;
     else if (k === '--event') a.event = parseEvent(val(k, argv[++i]));
     else if (k === '--tag') a.tag = val(k, argv[++i]);
     else if (k === '--session-id') a.sessionId = val(k, argv[++i]);
@@ -421,7 +430,7 @@ export async function runCli(argv = process.argv.slice(2), env = process.env) {
     const now = new Date().toISOString();
     process.stdout.write((a.brief ? briefLine(r, now) : JSON.stringify({ ...r, now })) + '\n');
   };
-  const check = () => evaluateWithConfig({ pathway: a.pathway, action: a.action, env, loaded });
+  const check = () => evaluateWithConfig({ pathway: a.pathway, action: a.action, env, loaded, lowerBound: a.lowerBound });
   const started = Date.now();
   const headless = isHeadless(env) && env.NESTOR_HEADLESS_WAIT !== '1';
   let res = { ...check(), headless };

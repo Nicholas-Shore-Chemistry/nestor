@@ -24,6 +24,11 @@
   brief header. Start-up bytes 3 lower for the sub-orchestrator (13 964) and the controller (30 747), unchanged for a
   queue run (33 221, now an upper bound in the tests): shorter wording in `workflow.md` and `queue.md`, and the
   Review bullet points to the model table instead of repeating it (#44).
+- Launcher: `tools/launcher/nestor-next.sh` starts the next session (`claude` with `/nestor:run <path>`) only when the
+  gate lets a work package start, and otherwise waits in the shell until the blocking window's reset plus 2 minutes,
+  so a closed gate costs no controller start-up. `--dry-run` prints the decision and the planned start. New gate flag
+  `--lower-bound`: outside a session a stale 5h reading that already blocks counts as blocking (usage only rises);
+  one that does not stays `NO-DATA`. No rule file changed (#44).
 
 ## 0.3.0
 

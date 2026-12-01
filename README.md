@@ -134,6 +134,13 @@ when the host slept anyway. The controller tells you once when the lock is unava
   hours (`--max-hours`). Linux only.
 - On a dedicated box that never sleeps, `gate.inhibitSleep=false` turns the lock off.
 
+## Starting the next run when the gate opens
+
+A session started into a closed gate pays the controller's start-up and then waits. `nestor-next`
+([tools/launcher](tools/launcher/README.md)) waits in your shell instead: it reads the gate without a model turn and
+starts `claude` with `/nestor:run <brief or queue>` once a work package may start. `--dry-run` shows the decision and
+the planned start time. Bash only (Linux, macOS).
+
 ## Uninstall
 
 ```
