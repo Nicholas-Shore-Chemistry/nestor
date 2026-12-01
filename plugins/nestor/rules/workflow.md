@@ -1,12 +1,11 @@
 # NestOr workflow rules
 
-How a task is planned, briefed, built, checked and recorded. Values come from the config block in your spawn prompt.
+How a task is planned, briefed, built, checked and recorded.
 
 ## 1. Short contexts
-Usage is turns times context size: every turn re-reads the whole context. **Short-lived contexts beat clever
-routing**: split work so that no context grows large. **Restart instead of carrying on**: hand over through files
-(brief, handoff, status file), never chat history. **Output is the expensive token type**: don't echo files, diffs
-or code; reports go to files, replies at most 15 lines; task detail goes in briefs.
+Every turn re-reads the whole context: **keep contexts short**, split the work. **Restart instead of carrying on**:
+hand over through files (brief, handoff, status file), never chat history. **Output is the expensive token type**:
+don't echo files, diffs or code; reports go to files, replies at most 15 lines; task detail goes in briefs.
 
 ## 2. The loop
 - **Plan.** Read the spec and the existing code. Break the work into atomic tasks that can each be checked on their
@@ -28,14 +27,16 @@ or code; reports go to files, replies at most 15 lines; task detail goes in brie
   paragraph, no `'` inside; write only your own handoff, at its given path (folder missing: stop and report), never
   `rules.md`.
 - **Verify with scripts first**: tests, linter and type check through Bash, verbose output filtered to failures (a
-  dot reporter, the runner's own filter flags, or a file read in part; a pipe into `grep` or `tail` needs its own
+  dot reporter, the runner's filter flags, or a file read in part; a pipe into `grep` or `tail` needs its own
   allow rule). Read only the part of a file or log you need. A browser only for what only a browser shows, text
   extraction over screenshots.
-- **Review.** Per task or per bundle (`core.md` §2). The orchestrator re-reviews a small fix from its diff; a larger
-  fix round gets a scoped re-review agent.
+- **Review.** Per task or bundle (`core.md` §2); re-reviews as in §3.
+- **Minors.** Only minor findings: no fix dispatch; add them to the next task brief. None left: fix few-line ones
+  yourself, tests after; the rest as `CARRIED MINORS: <ids>` into status file and reply. A security minor, or
+  `Minors: fix` in the brief: fix loop.
 - **Fix loop.** Send the exact error to a fix dispatch. At fix round 3, not later, escalate one tier up (Sonnet to
-  Opus, or medium to high effort). At fix round 4, return `BLOCKED`. Split a final-review fix wave into one dispatch
-  per finding group: minor findings to Sonnet, security findings to Opus.
+  Opus, or medium to high effort). At fix round 4, return `BLOCKED`. Split a final-review fix wave per finding
+  group: minors to Sonnet, security to Opus.
 - **Record.** A line in the project's own status file at every merge.
 - **Closing steps**, before `WP-DONE` only: send `rules.md`'s `## Closing steps` and the brief's `Closing:` as one
   task to `general-purpose`, Sonnet, low effort, with WP code, merges and handoff path; never the grunt or

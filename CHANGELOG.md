@@ -16,6 +16,12 @@
   tokens at price ratios) instead of the price ratio 0.1, and uses it for every figure when the fit is not collinear,
   positive and its error is below 50 % of the value (`weights.fitted`, `cache_read_se`, `read_weight_fit`); otherwise
   0.1 stays with a note. `--price-weights` gives the old output (#44).
+- Minor review findings: a review with only minor findings starts no fix agent (`workflow.md` §2, **Minors**).
+  The findings go into the next task brief of the work package; after the last task the sub-orchestrator fixes the
+  few-line ones itself, the rest become `CARRIED MINORS: <ids>` in the status file and its reply, and a queue passes
+  that line to the next entry. A security minor or `Minors: fix` in the brief header keeps the fix loop. Start-up
+  bytes 3 lower for each role (sub-orchestrator 13 964, controller 30 747): the Review bullet points to the model
+  table instead of repeating it, and shorter wording in `workflow.md` §1 (#44).
 
 ## 0.3.0
 

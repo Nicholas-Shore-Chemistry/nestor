@@ -17,7 +17,8 @@ Read by the controller only, and only when the run's argument is a queue file. A
   return words, waits and timers (`controller.md` §2 and §3). The config prints and your own grunt happen once per
   session, for the first entry. A fresh sub-orchestrator per entry, with the work package and tag of that brief.
 - **Tick.** On `WP-DONE`, after the report's tick: `Edit` the entry to `- [x]` with the date from that tick's `now`,
-  add one line to the status file, then take the next entry.
+  add one line to the status file, then take the next entry. A `CARRIED MINORS:` line in the report goes into the
+  next entry's spawn prompt, for its first task.
 - **Between entries** a gate that is not `GO` is the normal wait (`controller.md` §2, §3): the queue crosses a window
   reset by itself. Headless, the gate's stop there is a stop (§3).
 

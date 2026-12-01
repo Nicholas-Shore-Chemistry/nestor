@@ -298,3 +298,16 @@ test('closing steps run before WP-DONE only, on an ordinary agent, never the gru
   for (const f of ['writing-briefs.md', 'add-ons.md'])
     assert.match(fs.readFileSync(path.join(ROOT, 'docs', f), 'utf8'), /Closing steps/, f);
 });
+
+test('minor-only reviews get no fix dispatch: next task, own few-line fix, or CARRIED MINORS (#44)', () => {
+  const line = readRule('workflow.md').split(/\n(?=- \*\*)/).find((b) => b.startsWith('- **Minors.**'));
+  assert.ok(line, 'workflow.md has a Minors bullet');
+  assert.match(line, /no fix dispatch/);
+  assert.match(line, /next task brief/);
+  assert.match(line, /few-line ones\s+yourself, tests after/);
+  assert.match(line, /`CARRIED MINORS: <ids>` into status file and reply/);
+  assert.match(line, /security minor, or\s+`Minors: fix` in the brief: fix loop/);
+  assert.match(readRule('queue.md'), /`CARRIED MINORS:` line in the report goes into the\s+next entry's spawn prompt/);
+  const doc = fs.readFileSync(path.join(ROOT, 'docs', 'writing-briefs.md'), 'utf8');
+  for (const s of ['`Minors: fix`', '`CARRIED MINORS: <ids>`']) assert.ok(doc.includes(s), s);
+});
