@@ -18,6 +18,9 @@
 // Verdicts (stdout, one JSON line): GO (exit 0), NO-START (10), STOP (11), NO-DATA (12), ERROR (2).
 // Weekly: NO-START at weekly.start for --action orch only (no new work package), STOP at weekly.stop for every
 // action. resets_at / wait_min belong to the blocking window; weekly_resets_at is always the weekly reset.
+// The lines move with time (effectiveLines): weekly burn-down in the last weekly.burnDown.hours before the weekly
+// reset, the 5h late window in the last fiveHour.lateMin minutes before the 5h reset. Every result carries
+// weekly_hours_left, weekly_pace_pct, burn_down, late_window and the lines in use (null when not computed).
 // With --wait the script blocks until GO (exit 0), or, when the window resets during the wait, NO-DATA (exit 12), or the max wait (TIMEOUT, exit 3).
 // Run --wait in the background so the waiting costs no model turns.
 // In a non-interactive session (claude -p or an SDK host: CLAUDE_CODE_ENTRYPOINT starts with "sdk-") --wait
@@ -102,6 +105,50 @@ function windowReading(snaps, key, now, freshMs) {
   };
 }
 
+const HOUR_MS = 3600_000;
+const round1 = (x) => Math.round(x * 10) / 10;
+
+/**
+ * The lines in use for one call, from the static config and the time left to each reset. Pure.
+ * `week` and `five` are window readings ({ pct, reset, passed }) or null.
+ * - Weekly burn-down: in the last `weekly.burnDown.hours` before the weekly reset the stop line rises from
+ *   `weekly.stop` (24 h or more left) linearly to `burnDown.stopMax` at the reset. Burn-down is open when the
+ *   7d reading is at least `burnDown.minHeadroom` points below that stop line; then the weekly start line equals it.
+ *   The raised stop line holds without the headroom, so work that burn-down started is not stopped when it closes.
+ * - 5h late window: at most `fiveHour.lateMin` minutes before the 5h reset each start line becomes
+ *   max(static, stop - lateMarginPct). The 5h stop line and killWorkers never change.
+ * Returns { hoursLeft, pacePct, burnDown, lateWindow, lines: { orch, worker, opus, stop, weekly_start, weekly_stop } }.
+ */
+export function effectiveLines(config, week, five, now, pathway = 'slow') {
+  const th = config.fiveHour[pathway];
+  const wk = config.weekly;
+  const bd = wk.burnDown;
+  const live = (w) => w && !w.passed && Number.isFinite(w.reset) && w.reset > now;
+  const hoursLeft = live(week) ? (week.reset - now) / HOUR_MS : null;
+  let weeklyStop = wk.stop;
+  let burnDown = false;
+  if (bd.enabled && hoursLeft !== null && hoursLeft <= bd.hours) {
+    if (hoursLeft < 24) weeklyStop = round1(wk.stop + (bd.stopMax - wk.stop) * (1 - hoursLeft / 24));
+    burnDown = typeof week.pct === 'number' && weeklyStop - week.pct >= bd.minHeadroom;
+  }
+  const late = config.fiveHour.lateMin > 0 && live(five) && five.reset - now <= config.fiveHour.lateMin * 60_000;
+  const start = (a) => (late ? Math.max(th[a], th.stop - config.fiveHour.lateMarginPct) : th[a]);
+  return {
+    hoursLeft: hoursLeft === null ? null : round1(hoursLeft),
+    pacePct: hoursLeft === null ? null : Math.round(wk.stop * Math.min(1, Math.max(0, 1 - hoursLeft / 168))),
+    burnDown,
+    lateWindow: Boolean(late),
+    lines: {
+      orch: start('orch'),
+      worker: start('worker'),
+      opus: start('opus'),
+      stop: th.stop,
+      weekly_start: burnDown ? weeklyStop : wk.start,
+      weekly_stop: weeklyStop,
+    },
+  };
+}
+
 /**
  * Gate verdict for one spawn. `config` is a loaded NestOr config (see lib/nestor-config.mjs).
  * Returns a GateResult; `config_source` is filled in by the caller that loaded the config.
@@ -122,14 +169,17 @@ export function evaluate({ pathway = 'slow', action = 'worker', now = Date.now()
     kill_workers: false,
     needs_reading: false,
     five_hour_enabled: config?.gate?.fiveHour?.enabled !== false,
+    weekly_hours_left: null,
+    weekly_pace_pct: null,
+    burn_down: false,
+    late_window: false,
+    lines: null,
     config_source: configSource,
   };
   if (!PATHWAYS.includes(pathway) || !ACTIONS.includes(action))
     return { ...base, verdict: 'ERROR', reason: `bad --path/--action: ${pathway}/${action}` };
   if (config.gate.enabled === false) return { ...base, verdict: 'GO', reason: 'gate disabled (gate.enabled=false)' };
 
-  const th = config.fiveHour[pathway];
-  const wk = config.weekly;
   const freshMs = config.gate.freshMin * 60_000;
   const snaps = readSnapshots(dir ?? snapshotDir());
   const five = windowReading(snaps, 'five_hour', now, freshMs);
@@ -141,9 +191,20 @@ export function evaluate({ pathway = 'slow', action = 'worker', now = Date.now()
     age_s: w?.age_s ?? null,
   });
   const fiveOn = base.five_hour_enabled;
+  // Burn-down and the late window move the lines; with the 5h switch off there is no 5h line to move.
+  const eff = effectiveLines(config, week, fiveOn ? five : null, now, pathway);
+  const th = eff.lines;
+  const wk = { start: th.weekly_start, stop: th.weekly_stop };
+  const bdTxt = eff.burnDown ? ', burn-down' : '';
+  const lateTxt = eff.lateWindow ? ' late window' : '';
   // With the 5h switch off, freshness, resets_at and wait_min come from the weekly reading.
   const res = {
     ...base,
+    weekly_hours_left: eff.hoursLeft,
+    weekly_pace_pct: eff.pacePct,
+    burn_down: eff.burnDown,
+    late_window: eff.lateWindow,
+    lines: th,
     five_hour: five?.pct ?? null,
     seven_day: week?.pct ?? null,
     ...fromWindow(fiveOn ? five : week),
@@ -171,7 +232,7 @@ export function evaluate({ pathway = 'slow', action = 'worker', now = Date.now()
       : week.pct >= wk.stop
         ? { verdict: 'STOP', reason: `7d ${week.pct}% >= ${wk.stop}% (weekly stop${off})` }
         : action === 'orch' && week.pct >= wk.start
-          ? { verdict: 'NO-START', reason: `7d ${week.pct}% >= ${wk.start}% (weekly start${off})` }
+          ? { verdict: 'NO-START', reason: `7d ${week.pct}% >= ${wk.start}% (weekly start${bdTxt}${off})` }
           : null;
   const weekly = (b) => ({ ...res, ...fromWindow(week), ...b });
 
@@ -182,7 +243,7 @@ export function evaluate({ pathway = 'slow', action = 'worker', now = Date.now()
     if (weekBlock) return weekly(weekBlock);
     if (!week.fresh) return noData('snapshot stale', HINTS.stale);
     const line = action === 'orch' ? wk.start : wk.stop;
-    return { ...res, verdict: 'GO', reason: `7d ${week.pct}% < ${line}% (5h off)` };
+    return { ...res, verdict: 'GO', reason: `7d ${week.pct}% < ${line}% (${eff.burnDown ? 'burn-down, ' : ''}5h off)` };
   }
 
   if (!five) return week ? noData('no 5h window in rate limits', HINTS.noFiveHour) : noData('no usage windows in rate limits', HINTS.noWindows);
@@ -207,12 +268,13 @@ export function evaluate({ pathway = 'slow', action = 'worker', now = Date.now()
     return fiveBlock ? both(b) : weekly(b);
   }
   if (fiveBlock) {
-    const b = { verdict: 'NO-START', reason: `5h ${five.pct}% >= ${th[action]}% (${action})${low}` };
+    const b = { verdict: 'NO-START', reason: `5h ${five.pct}% >= ${th[action]}% (${action}${lateTxt})${low}` };
     return weekBlock ? both(b) : { ...res, ...b };
   }
   if (weekBlock) return weekly(weekBlock);
-  const line = action === 'orch' ? `${wk.start}% (weekly start)` : `${wk.stop}% (weekly stop)`;
-  return { ...res, verdict: 'GO', reason: `5h ${five.pct}% < ${th[action]}%, 7d ${weekTxt} < ${line}` };
+  const line = action === 'orch' ? `${wk.start}% (weekly start${bdTxt})` : `${wk.stop}% (weekly stop${bdTxt})`;
+  const fiveLine = `${th[action]}%${eff.lateWindow ? ' (late window)' : ''}`;
+  return { ...res, verdict: 'GO', reason: `5h ${five.pct}% < ${fiveLine}, 7d ${weekTxt} < ${line}` };
 }
 
 /** Reason prefix that tells the user the config was not used as written ('' when it was). */
@@ -246,7 +308,8 @@ const minIso = (iso) => (typeof iso === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d/
  * `GO 5h=37 7d=17 reset=2026-11-13T11:40Z wait=212 [ctx=87k turns=41] kill=0 now=2026-11-13T08:28Z`.
  * Non-GO adds `wreset=<weekly reset>` after `reset=` when the two differ (GO keeps the line short; the JSON
  * always has weekly_resets_at), and `reason="..."`; NO-DATA with needs_reading adds `needs_reading=1`;
- * headless adds `headless=1`. Example: `NO-START 5h=66 7d=40 reset=2026-11-13T11:40Z wreset=2026-11-17T00:00Z ...`.
+ * headless adds `headless=1`; weekly burn-down open adds `bd=1`, the 5h late window `late=1` (both after `now=`,
+ * only when true). Example: `NO-START 5h=66 7d=40 reset=2026-11-13T11:40Z wreset=2026-11-17T00:00Z ...`.
  * `ctx` is the optional context reading ({ k, turns }, or null for `ctx=?`); omit it (undefined) for no ctx fields.
  */
 export function briefLine(res, now = new Date().toISOString(), ctx) {
@@ -258,6 +321,8 @@ export function briefLine(res, now = new Date().toISOString(), ctx) {
   p.push(`wait=${num1(res.wait_min)}`);
   if (ctx !== undefined) p.push(ctx ? `ctx=${ctx.k}k turns=${ctx.turns ?? '?'}` : 'ctx=?');
   p.push(`kill=${res.kill_workers ? 1 : 0}`, `now=${now.slice(0, 16)}Z`);
+  if (res.burn_down === true) p.push('bd=1');
+  if (res.late_window === true) p.push('late=1');
   if (res.slept_min > 0) p.push(`slept=${res.slept_min}`);
   if (typeof res.inhibit === 'string') p.push(`inhibit=${res.inhibit}`);
   if (res.verdict === 'NO-DATA' && res.needs_reading) p.push('needs_reading=1');

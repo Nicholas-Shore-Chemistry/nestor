@@ -37,12 +37,18 @@ class Usage extends Error {}
 
 // Keys a role's block leaves out: keys no rules file that role reads names. A key not listed is printed, so a new
 // key reaches every orchestrator until it is listed here (tests/config-role.test.mjs keeps this list exact).
+// Burn-down and the 5h late window act inside usage-gate.mjs only; no rules file names their keys.
+const GATE_ONLY = [
+  'fiveHour.lateMin', 'fiveHour.lateMarginPct',
+  ...['enabled', 'hours', 'minHeadroom', 'stopMax'].map((k) => `weekly.burnDown.${k}`),
+];
 export const ROLE_OMIT = {
-  controller: ['gate.pollSec', 'gate.awakeFile'],
+  controller: ['gate.pollSec', 'gate.awakeFile', ...GATE_ONLY],
   suborch: [
     'gate.enabled', 'gate.fiveHour.enabled', 'gate.maxWaitMin', 'gate.pollSec', 'gate.inhibitSleep', 'gate.awakeFile',
     ...['slow', 'fast'].flatMap((p) => ['orch', 'worker', 'opus', 'stop'].map((a) => `fiveHour.${p}.${a}`)),
     'weekly.start', 'weekly.stop', 'context.controllerK', 'context.coldResumeK', 'cache.keepWarm', 'cache.keepWarmMaxMin',
+    ...GATE_ONLY,
   ],
 };
 export const ROLES = ['controller', 'suborch', 'worker', 'grunt'];

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { briefLine, evaluate, pollDelayMs, waitDelayMs } from '../plugins/nestor/scripts/usage-gate.mjs';
-import { DEFAULTS, mergeConfig } from '../plugins/nestor/scripts/lib/nestor-config.mjs';
+import { mergeConfig } from '../plugins/nestor/scripts/lib/nestor-config.mjs';
 import { spawn } from 'node:child_process';
 import { iso, writeSnaps, cfgDir } from './gate-helpers.mjs';
 
@@ -14,7 +14,11 @@ const GATE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'plug
 // Any instant works: every fixture is built relative to NOW.
 const NOW = Date.now();
 const dirWith = (snaps) => writeSnaps(fs.mkdtempSync(path.join(os.tmpdir(), 'ugate-')), snaps, NOW);
-const ev = (dir, o = {}) => evaluate({ pathway: 'slow', action: 'worker', now: NOW, dir, config: DEFAULTS, ...o });
+// The 0.3.0 gate: burn-down and the 5h late window off (A1 acceptance: every 0.3.0 gate test passes unchanged).
+// tests/burn-down.test.mjs covers the moving lines with DEFAULTS.
+const V030_PART = { weekly: { burnDown: { enabled: false } }, fiveHour: { lateMin: 0 } };
+const V030 = mergeConfig(V030_PART);
+const ev = (dir, o = {}) => evaluate({ pathway: 'slow', action: 'worker', now: NOW, dir, config: V030, ...o });
 
 test('GO below the threshold', () => {
   const r = ev(dirWith([{ five: 30 }]));
@@ -359,7 +363,7 @@ test('--wait exits at once with NO-DATA when the reset passes during the wait', 
 });
 
 test('#40: --wait under a weekly block runs past a 5h reset and ends at the weekly reset', async () => {
-  const base = cfgDir([{ five: 10, week: 86, reset: Date.now() + 1500, weekReset: Date.now() + 4000 }]);
+  const base = cfgDir([{ five: 10, week: 86, reset: Date.now() + 1500, weekReset: Date.now() + 4000 }], JSON.stringify(V030_PART));
   const t0 = Date.now();
   const { done } = runWait(base, ['--action', 'orch', '--max-wait-min', '1']);
   const { code, out } = await done;

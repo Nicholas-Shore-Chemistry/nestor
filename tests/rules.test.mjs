@@ -23,7 +23,7 @@ test('rules name only keys that exist', () => {
 
 test('rules hold no numbers', () => {
   // `× 60` is a unit conversion (minutes to seconds), not a tunable value
-  const ALLOWED = ['15 lines', 'fix round 3', 'fix round 4', '1 h', '5 min', '5h', '7d', 'NESTOR_HEADLESS_WAIT=1', '× 60'];
+  const ALLOWED = ['15 lines', 'fix round 3', 'fix round 4', '1 h', '5 min', '5h', '7d', 'NESTOR_HEADLESS_WAIT=1', 'bd=1', '× 60'];
   for (const name of RULE_FILES) {
     const stripped = R[name]
       .split('\n')
@@ -181,6 +181,9 @@ test('queue.md: short, the stop rule, the context cap, links to controller §2/�
   assert.match(q, /`# NestOr queue`/);
   assert.match(q, /Any return word other than `WP-DONE` stops the queue/);
   assert.match(q, /Never skip an entry/);
+  // A1 filler entries: taken only in weekly burn-down (the gate's bd=1), else passed by; the end line says why
+  assert.match(q, /An entry ending ` \(filler\)` runs only if the gate or tick line before its spawn has `bd=1`/);
+  assert.match(q, /filler left for burn-down/);
   assert.match(q, /naming the queue file and the entry/);
   assert.match(q, /`context\.controllerK`/);
   assert.match(q, /`controller\.md` §2/);

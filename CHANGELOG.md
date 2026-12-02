@@ -2,6 +2,18 @@
 
 ## 0.3.1 (unreleased)
 
+- Weekly burn-down and 5-hour late window: the gate's lines now move with the clock (`effectiveLines()` in
+  `usage-gate.mjs`). In the last `weekly.burnDown.hours` (36) before the weekly reset the weekly stop line rises over
+  the last 24 hours from `weekly.stop` to `weekly.burnDown.stopMax` (97), and while at least
+  `weekly.burnDown.minHeadroom` (5) points are left below it new work packages may start up to that line. In the last
+  `fiveHour.lateMin` (40) minutes before a 5-hour reset each start line becomes the stop line minus
+  `fiveHour.lateMarginPct` (10), if higher. Every gate result carries `weekly_hours_left`, `weekly_pace_pct`,
+  `burn_down`, `late_window` and `lines`; the brief line adds `bd=1` and `late=1` when on. `--wait` and the spawn
+  guard use the same lines. `weekly.burnDown.enabled=false` and `fiveHour.lateMin=0` give the 0.3.0 gate. A config
+  with `weekly.stop` above 97 must also raise `weekly.burnDown.stopMax`, or both go back to their defaults (#44).
+- Filler entries: a queue line ending ` (filler)` runs only on a gate or tick line with `bd=1`; when only fillers are
+  left the queue ends with "filler left for burn-down" (`queue.md` §1). Queue controller start-up 33 221 -> 33 217
+  bytes (shorter wording in `queue.md`), one-brief runs unchanged (#44).
 - Cost line: new `scripts/cost.mjs` prints what one work package cost, from the usage log and the statusline
   snapshot: `cost 5h=29 7d=4 wall=31m wait=0m agents=7 (gp 6, nestor 1) usd=8.2`, with `--json` for the counts
   per agent type and the yield (USD per weekly point). The controller adds the line to each `WP-DONE` status line

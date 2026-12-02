@@ -140,7 +140,7 @@ test('--print with an invalid value names the key replaced by its default', () =
   writeCfg(d, { weekly: { start: 500 } });
   const r = run(d, ['--print']);
   assert.match(r.out.split('\n')[0], /source: file/);
-  assert.match(r.out, /^weekly: start=85 stop=92$/m);
+  assert.match(r.out, /^weekly: start=85 stop=92 burnDown\.enabled=true burnDown\.hours=36 /m);
   assert.match(
     r.out.trimEnd().split('\n').at(-1),
     /^config: \d+ invalid value\(s\) replaced by defaults: .*weekly\.start/,

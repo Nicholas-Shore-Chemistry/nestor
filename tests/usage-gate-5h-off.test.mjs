@@ -11,7 +11,7 @@ import { iso, writeSnaps, cfgDir } from './gate-helpers.mjs';
 
 const GATE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'nestor', 'scripts', 'usage-gate.mjs');
 const NOW = Date.now();
-const OFF = mergeConfig({ gate: { fiveHour: { enabled: false } } });
+const OFF = mergeConfig({ gate: { fiveHour: { enabled: false } }, weekly: { burnDown: { enabled: false } } });
 const dirWith = (snaps) => writeSnaps(fs.mkdtempSync(path.join(os.tmpdir(), 'ugate5-')), snaps, NOW);
 const ev = (dir, o = {}) => evaluate({ pathway: 'slow', action: 'worker', now: NOW, dir, config: OFF, ...o });
 const weekOnly = (pct, o = {}) => ({
