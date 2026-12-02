@@ -5,6 +5,8 @@
 # If that lower bound already blocks, sleep until the blocking window's reset plus 2 minutes, then read again.
 # Otherwise start `claude` interactively in the project dir with `/nestor:run <path>` as the first prompt; its first
 # gate call takes a fresh reading. Never `-p`: a headless session writes no snapshots.
+# Each shell wait appends one line to <project>/orchestration/usage-log.jsonl (event launcher-wait: start, end,
+# waited_min, verdict, reason), also when the wait is cut short by Ctrl-C or SIGTERM; `cost.mjs --windows` counts it.
 set -euo pipefail
 
 MARGIN_S=120
@@ -52,6 +54,7 @@ case "$PATHWAY" in slow|fast) ;; *) die '--path must be slow or fast' ;; esac
   die '--max-wait-h must be a positive number'
 [ -d "$PROJECT" ] || die "no project folder: $PROJECT"
 ( cd "$PROJECT" && [ -f "$RUN_PATH" ] ) || die "no brief or queue file $RUN_PATH in $PROJECT"
+LOG=$(cd "$PROJECT" && pwd)/orchestration/usage-log.jsonl
 # The path goes into the prompt `/nestor:run <path>` as text, where a space would split it.
 case "$RUN_PATH" in *[[:space:]]*) die 'the brief or queue path must not contain spaces' ;; esac
 
@@ -91,6 +94,21 @@ check_awake() {
   fi
 }
 
+# One usage-log line for a shell wait: <start epoch s> <end epoch s> <gate brief line>. A failed write only warns.
+log_wait() {
+  node -e '
+    const fs = require("fs"), path = require("path");
+    const [file, a, b, line] = process.argv.slice(1);
+    const iso = (s) => new Date(Number(s) * 1000).toISOString();
+    const m = / reason=("(?:[^"\\]|\\.)*")/.exec(line);
+    let reason = null;
+    try { reason = m ? JSON.parse(m[1]) : null; } catch {}
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.appendFileSync(file, JSON.stringify({ at: iso(b), event: "launcher-wait", start: iso(a), end: iso(b),
+      waited_min: Math.round((b - a) / 60), verdict: line.split(" ")[0], reason }) + "\n");
+  ' "$LOG" "$1" "$2" "$3" || echo "nestor-next: could not log the wait to $LOG" >&2
+}
+
 start_session() {
   echo "nestor-next: decision=start"
   [ "$DRY" = 1 ] && exit 0
@@ -119,10 +137,14 @@ while :; do
   fi
   check_awake
   [ "$DRY" = 1 ] && exit 0
+  wait_from=$(date +%s)
+  trap 'log_wait "$wait_from" "$(date +%s)" "$line"; exit 130' INT TERM
   # Sleep in short steps against the wall clock, so a host that slept wakes up on time.
   while [ "$(date +%s)" -lt "$start_at" ]; do
     left=$(( start_at - $(date +%s) ))
     [ "$left" -gt 0 ] || break
     sleep $(( left < TICK_S ? left : TICK_S ))
   done
+  trap - INT TERM
+  log_wait "$wait_from" "$(date +%s)" "$line"
 done

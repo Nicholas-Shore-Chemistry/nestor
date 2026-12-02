@@ -8,7 +8,7 @@
 //                       [--event <e>] [--tag <tag>] [--session-id <id>]
 //
 // --event, --tag and --session-id go into the log line only (scripts/calibrate.mjs reads them):
-// event is spawn:<type>, report:<type>, merge, wait, resume or tick; session falls back to
+// event is spawn:<type>, report:<type>, merge, wait, keepwarm (a keep-warm chunk), resume or tick; session falls back to
 // CLAUDE_CODE_SESSION_ID. They never change the verdict or stdout.
 //
 // --brief prints one short line instead of the JSON (see briefLine); tick.mjs adds the context fields.
@@ -406,11 +406,11 @@ function parseArgs(argv, config) {
   return a;
 }
 
-const EVENT = /^(?:(?:spawn|report):[A-Za-z0-9._:-]{1,40}|merge|wait|resume|tick)$/;
+const EVENT = /^(?:(?:spawn|report):[A-Za-z0-9._:-]{1,40}|merge|wait|keepwarm|resume|tick)$/;
 
 /** The --event value, or an Error naming the allowed forms. */
 export function parseEvent(v) {
-  if (!EVENT.test(v)) throw new Error(`--event must be spawn:<type>, report:<type>, merge, wait, resume or tick (got ${JSON.stringify(v)})`);
+  if (!EVENT.test(v)) throw new Error(`--event must be spawn:<type>, report:<type>, merge, wait, keepwarm, resume or tick (got ${JSON.stringify(v)})`);
   return v;
 }
 

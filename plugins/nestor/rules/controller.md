@@ -63,16 +63,16 @@ It prints one JSON line (`verdict`, `reason`, `hint`, `resets_at`, `wait_min`, `
   - `SendMessage` gets past the spawn guard, so the foreground gate before a `RESUME` is mandatory.
 
 ## 3. Keep-warm
-Only with `cache.keepWarm` on, never headless. A tiny turn per window renews the cache at the read rate.
+Only with `cache.keepWarm` on, never headless. A tiny turn per window renews the cache at read rate.
 - **Applies** to a `WAIT` with `reset` after `warm-until` (not `none`) and to the controller's own wait before a
   spawn, if `wait_min` is at most `cache.keepWarmMaxMin`.
 - **Limit**, yours to keep (`SendMessage` passes the spawn guard): a keep-warm turn may run above the stop line, but
   only while `5h` on the latest gate line is at least five points below `fiveHour.killWorkers` and `7d` is below
-  `weekly.stop` (this rules out overage). Otherwise, `5h=?` included, or past `cache.keepWarmMaxMin` in total: no
+  `weekly.stop` (no overage). Otherwise, `5h=?` included, or past `cache.keepWarmMaxMin` in total: no
   `KEEPWARM`, go cold (§2) from there.
-- **Chunks:** background gate `--wait --brief`, `--max-wait-min` the minutes until `warm-until`, then
+- **Chunks:** background gate `--wait --brief --event keepwarm`, `--max-wait-min` the minutes until `warm-until`, then
   `cache.warmWindowMin` each. A chunk that ends without `GO`: check the limit on its line, `SendMessage` the
-  sub-orchestrator `KEEPWARM <n>` (`n` counts the pings), start the next chunk, end the turn with no text. Its `OK`
+  sub-orchestrator `KEEPWARM <n>` (`n` counts pings), start the next chunk, end the turn with no text. Its `OK`
   arrives as a notification: end that turn with no text and no call. The controller's own wait: each chunk end is its
   keep-warm turn, the next chunk call only.
 - `GO`, or `NO-DATA` with `needs_reading`: as for warm (§2), then `RESUME` or spawn.

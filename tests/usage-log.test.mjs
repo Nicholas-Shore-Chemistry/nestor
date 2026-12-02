@@ -21,10 +21,10 @@ function run(script, base, args, env = {}) {
 }
 const rows = (file) => fs.readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
 
-test('parseEvent accepts the six forms and rejects the rest', () => {
-  for (const ok of ['spawn:nestor:nestor', 'spawn:general-purpose', 'report:worker', 'merge', 'wait', 'resume', 'tick'])
+test('parseEvent accepts the seven forms and rejects the rest', () => {
+  for (const ok of ['spawn:nestor:nestor', 'spawn:general-purpose', 'report:worker', 'merge', 'wait', 'keepwarm', 'resume', 'tick'])
     assert.equal(parseEvent(ok), ok);
-  for (const bad of ['', 'spawn', 'spawn:', 'report: x', 'start', 'merge;rm', 'spawn:' + 'x'.repeat(41)])
+  for (const bad of ['', 'spawn', 'spawn:', 'report: x', 'start', 'merge;rm', 'keep-warm', 'spawn:' + 'x'.repeat(41)])
     assert.throws(() => parseEvent(bad), /--event must be/);
 });
 

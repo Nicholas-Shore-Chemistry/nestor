@@ -36,6 +36,10 @@ Options:
 - `-- <options>`: passed to `claude` before the prompt, for example `-- --plugin-dir <dir>`. A shell function named
   `claude` is not seen by this script; pass its options here.
 
+Each wait is logged: when it ends, or is cut short by Ctrl-C or `SIGTERM`, the script appends one line to
+`<project>/orchestration/usage-log.jsonl`: `event: "launcher-wait"` with `start`, `end`, `waited_min`, the gate's
+`verdict` and `reason`. `cost.mjs --windows` counts these minutes as `launcher=` (see `docs/how-it-works.md`).
+
 Keeping the host awake: the script takes no sleep lock of its own. Before its first sleep it checks for a fresh
 `nestor-awake` heartbeat ([tools/keep-awake](../keep-awake/README.md), file `gate.awakeFile`). Without one it says once
 that the host may sleep, and waits anyway.

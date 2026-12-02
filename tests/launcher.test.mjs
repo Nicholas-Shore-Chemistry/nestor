@@ -147,3 +147,37 @@ test('open gate without --dry-run starts claude in the project with /nestor:run 
   assert.equal(fs.realpathSync(cwd), fs.realpathSync(r.proj));
   assert.deepEqual(argv, ['--plugin-dir', '/x/nestor', '/nestor:run orchestration/QUEUE.md']);
 });
+
+test('a wait cut short by SIGTERM appends one launcher-wait line to the project usage log', { skip }, async () => {
+  const { spawn } = await import('node:child_process');
+  const proj = project();
+  const cfg = cfgDir([{ five: 70, reset: Date.now() + 90 * MIN }]);
+  const child = spawn('bash', [SCRIPT, proj, 'orchestration/QUEUE.md'], {
+    env: { ...process.env, CLAUDE_CONFIG_DIR: cfg, NESTOR_NEXT_TICK: '1' },
+  });
+  let out = '';
+  await new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error(`no wait decision: ${out}`)), 10_000);
+    child.stdout.on('data', (d) => {
+      out += d;
+      // the trap is set right after the heartbeat line
+      if (/heartbeat/.test(out)) clearTimeout(t), setTimeout(() => (child.kill('SIGTERM'), resolve()), 500);
+    });
+  });
+  const code = await new Promise((r) => child.on('exit', (c) => r(c)));
+  assert.equal(code, 130);
+  const lines = fs.readFileSync(path.join(proj, 'orchestration', 'usage-log.jsonl'), 'utf8').trim().split('\n');
+  assert.equal(lines.length, 1);
+  const row = JSON.parse(lines[0]);
+  assert.equal(row.event, 'launcher-wait');
+  assert.equal(row.verdict, 'NO-START');
+  assert.match(row.reason, /^5h 70% >= 50% \(orch\)/);
+  assert.ok(Date.parse(row.end) >= Date.parse(row.start) && row.at === row.end);
+  assert.equal(row.waited_min, 0);
+});
+
+test('a dry run logs no wait', { skip }, () => {
+  const r = run([{ five: 70, reset: Date.now() + 90 * MIN }]);
+  assert.equal(decision(r.stdout), 'wait');
+  assert.ok(!fs.existsSync(path.join(r.proj, 'orchestration', 'usage-log.jsonl')));
+});
