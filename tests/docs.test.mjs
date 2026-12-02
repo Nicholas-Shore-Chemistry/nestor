@@ -159,7 +159,7 @@ test('CHANGELOG has 0.4.1 and versions agree with the manifests', () => {
 test('README lists what is not verified and credits ctx-meter', () => {
   const readme = read('README.md');
   assert.match(readme, /## Not verified/);
-  assert.match(readme, /not verified on Linux until the maintainer tests it after\s+release/i);
+  assert.match(readme, /^- macOS\. Real runs have been on Windows and on Linux/m);
   assert.ok(readme.includes('Uses ctx-meter, created by Ovid and extended by Nicholas Shore'));
 });
 

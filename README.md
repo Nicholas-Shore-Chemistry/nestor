@@ -5,6 +5,9 @@ every spawn, so the job stops short of them and picks up by itself after the win
 session hands the work to sub-orchestrators, workers and reviewers. The work is split into small pieces, and reviewers
 check each task or bundle. If the gate can't read your usage, it denies the spawn instead of letting it through.
 
+Briefs can also go into a queue that runs for days, across window resets, without anyone starting sessions. Near the
+end of the week the gate lets that queue spend headroom that would otherwise expire.
+
 ## What you get
 
 NestOr brings three agents: `nestor:nestor` runs one work package, `nestor:worker` takes a worker that waits more than
@@ -13,6 +16,11 @@ NestOr brings three agents: `nestor:nestor` runs one work package, `nestor:worke
 into a session until then, so sessions that don't orchestrate carry no NestOr skill text. A hook on `Agent` and `Task`
 denies a NestOr spawn when the usage gate says no. Short rules for levels, pathways, waiting and context limits are read
 only during a run.
+
+Two shell tools come with it. `nestor-next` ([tools/launcher](tools/launcher/README.md)) waits in your shell until the
+gate opens and only then starts a session; `nestor-awake` ([tools/keep-awake](tools/keep-awake/README.md)) keeps a
+Linux host from sleeping while a run waits. Afterwards, `cost.mjs` reads the usage log and prints what a work package
+or a 5-hour window cost, and `calibrate.mjs` fits what each agent type costs on your plan.
 
 ## Requirements
 
@@ -55,14 +63,7 @@ Optionally look at the limits with `/nestor:config` (below). Then write a brief 
 ```
 
 The session that runs this becomes the controller. It reads the rules, prints your config, checks the gate and spawns a
-sub-orchestrator for the brief. If the gate says no, the run waits and starts itself when your window resets. A
-headless run (`claude -p`) doesn't wait: it writes its resume point, reports the verdict and stops. Set
-`NESTOR_HEADLESS_WAIT=1` to make it wait anyway.
-
-To run several briefs in a row, give the run a queue file instead of a brief: `/nestor:run orchestration/QUEUE.md`.
-It lists the briefs in run order; the controller runs them one after another, waits across window resets between
-them and stops at the first brief that doesn't finish. See "Queuing briefs" in
-[docs/writing-briefs.md](docs/writing-briefs.md).
+sub-orchestrator for the brief. If the gate says no, the run waits and starts itself when your window resets.
 
 NestOr's own steps are single plain commands: its scripts, which the run pre-approves, `git` and `sleep`. The commands
 and edits your brief asks for need your own permission rules. Don't add `Bash(node:*)` for NestOr: it lets an agent run
@@ -71,16 +72,37 @@ any code, and an interactive run doesn't need it. It does not cover a `-p` run's
 [docs/how-it-works.md](docs/how-it-works.md).
 
 Keep an interactive Claude Code session open for the whole run. The statusline only runs there, and without it the gate
-has no fresh data. A headless run (`claude -p`) writes no usage data, so it gets `NO-DATA`. After a window reset the
-gate also answers `NO-DATA` until a model turn in a session brings a new reading (about a minute). The first check
-after a fresh install gets NO-DATA too if no snapshot exists yet. Nobody has to sit at the keyboard, but the session
-has to stay open.
+has no fresh data. After a window reset the gate answers `NO-DATA` until a model turn in a session brings a new reading
+(about a minute). The first check after a fresh install gets `NO-DATA` too if no snapshot exists yet. Nobody has to sit
+at the keyboard, but the session has to stay open.
 
-Headless runs (`claude -p`) stop instead of waiting, by design: the gate reports the verdict, the run writes its
-resume point and exits, and whatever scheduled it starts it again later. Set `NESTOR_HEADLESS_WAIT=1` to make it wait
-anyway. The tool permissions the run skill grants last only for the skill's own turn, so later controller turns in a
-`-p` run may be denied; give a `-p` run the same script rules through `--allowedTools` or your settings. Without them
-the handoff arrives in the reply as `HANDOFF-TEXT:` instead of as a file, and the controller's context check may fail.
+Headless runs (`claude -p`) stop instead of waiting, by design. A headless session writes no usage data, so the gate
+reports its verdict, the run writes its resume point and exits, and whatever scheduled it starts it again later. Set
+`NESTOR_HEADLESS_WAIT=1` to make it wait anyway. The tool permissions the run skill grants last only for the skill's
+own turn, so later controller turns in a `-p` run may be denied; give a `-p` run the same script rules through
+`--allowedTools` or your settings. Without them the handoff arrives in the reply as `HANDOFF-TEXT:` instead of as a
+file, and the controller's context check may fail.
+
+## Queueing builds
+
+A build that needs more than one brief goes into a queue file: `orchestration/QUEUE.md`, or any name there that starts
+with `QUEUE`, with `# NestOr queue` as its first line and one `- [ ] <brief>` per entry. `/nestor:run` takes that file
+in place of a brief and works down the list in one controller session. For each entry it gates, spawns a fresh
+sub-orchestrator and ticks the entry on `WP-DONE`; when the gate closes in between, it waits for the reset as it would
+inside a brief, so the queue crosses 5-hour windows on its own. It never skips an entry. Any other return word stops
+the queue with a resume point, and so does a controller context that has reached `context.controllerK`; a fresh
+`/nestor:run <queue>` then goes on at the first unticked entry. Since a brief may rely on the ones above it, give each
+its own branch and name the branch it starts from. A queue you leave alone is best started from your shell with
+`nestor-next <project> orchestration/QUEUE.md`, which reads the gate without a model turn and sleeps until the blocking
+window resets, so no session pays its start-up only to wait. The queue's controller does little more than gate, spawn
+and tick, and `-- --model sonnet` at the end of that line runs it on Sonnet; the sub-orchestrator stays on Opus. An
+entry that ends in ` (filler)` runs only during weekly burn-down. A short standing list of self-contained jobs, such as
+test hardening or a docs pass, then takes up the last points of a week and nothing earlier. Two queues may run at
+once, but never in one checkout. NestOr has no guard against two runs that share a working tree, with their branch
+switches and status writes, so each queue gets its own git worktree. For an unattended queue, allow
+`Edit(./orchestration/QUEUE*.md)` and `Edit(./orchestration/STATUS.md)` in the project's `.claude/settings.json`, or
+the controller can stall at a permission prompt. The format and stop rule in full are under "Queuing briefs" in
+[docs/writing-briefs.md](docs/writing-briefs.md).
 
 ## Configure
 
@@ -98,7 +120,13 @@ Skip the questions by adding a word:
 Presets and reset replace your earlier changes. If the file holds any, or can't be read cleanly, the skill asks before
 it goes on. Without a word, you can also pick Custom and go through the settings group by group.
 
-The defaults, and how to run the script from a terminal, are in
+The gate's lines are percentages of your plan's windows. Each 5-hour pathway has a start line per kind of spawn
+(orchestrator, worker, Opus agent) and a stop line. The weekly limit has a start line, which holds back new work
+packages only, and a stop line for everything. Two of them move with the clock. In the last 40 minutes before a 5-hour
+reset the start lines rise to 10 points below the stop line, because whatever runs past the reset is billed to the
+next window. In the last 36 hours before the weekly reset, burn-down lets new work packages start as long as 5 points
+of headroom are left, and over the last 24 hours it raises the weekly stop line to 97. Both can be switched off. The
+defaults, and how to run the script from a terminal, are in
 [docs/how-it-works.md](docs/how-it-works.md#the-config-file).
 
 ## What the guard does and doesn't
@@ -112,8 +140,8 @@ to read, it answers `NO-DATA` and the spawn is denied. The reasoning is in [docs
 project rules and extra agents are in [docs/add-ons.md](docs/add-ons.md).
 
 The grunt is optional. It is on for the controller and each sub-orchestrator by default; `grunt.subOrch=off` in the
-config or `Grunt: off` in a brief switches it off. The results so far come from one person's runs, so nothing is claimed
-about what it does for your usage.
+config or `Grunt: off` in a brief switches it off. The benchmark below ran with it off, so nothing is claimed about
+what it does for your usage.
 
 ## Keeping the host awake
 
@@ -134,12 +162,32 @@ when the host slept anyway. The controller tells you once when the lock is unava
   hours (`--max-hours`). Linux only.
 - On a dedicated box that never sleeps, `gate.inhibitSleep=false` turns the lock off.
 
-## Starting the next run when the gate opens
+## What a run costs
 
-A session started into a closed gate pays the controller's start-up and then waits. `nestor-next`
-([tools/launcher](tools/launcher/README.md)) waits in your shell instead: it reads the gate without a model turn and
-starts `claude` with `/nestor:run <brief or queue>` once a work package may start. `--dry-run` shows the decision and
-the planned start time. Bash only (Linux, macOS).
+Every gate call writes a line to `orchestration/usage-log.jsonl`. When a work package ends, the controller adds a cost
+line to its `WP-DONE` status line, for example `cost 5h=29 7d=4 wall=31m wait=0m idle=0m agents=7 usd=8.2`.
+`cost.mjs --windows --log orchestration/usage-log.jsonl` prints one row per 5-hour window: its peak, the work packages
+merged in it, and the minutes spent waiting at the gate or in the launcher. In an unattended queue those idle minutes
+are lost time even when no limit was ever reached, so the row is worth a look after each run. `calibrate.mjs` fits the
+log against the session transcripts and tells you what each agent type and model costs in points of your plan. Both
+are described in [docs/how-it-works.md](docs/how-it-works.md).
+
+## How NestOr has been benchmarked
+
+NestOr was measured on real work. Over ten days one Pro account ran 27 controller sessions on a
+single software project: first five design briefs, frozen before the first run so that no brief changed between NestOr
+versions, then a series of build briefs, all on the slow pathway with the grunt off. The gate logged 326 readings, and
+`calibrate.mjs` fitted 147 intervals of them against the token counts in the transcripts, with a residual of about
+1.4 points. The 5-hour limit was never hit. The highest reading was 84 %, and the one `STOP` came from agents that kept
+working after their start line had closed. A brief cost a median of about 29 points of a 5-hour window and 4 points of
+the week, and ran for 25 to 40 minutes when the gate did not hold it; workers took about three quarters of that, the
+controller and the sub-orchestrator the rest. On Pro the weekly limit binds first. One weekly point cost about 7.3
+five-hour points, so a week holds about nine windows filled to 80 %. The one full week measured reached 89 % of the
+weekly limit, and what left the rest unused was never speed: a weekly start line that closed with a day to go, an
+empty queue on the last day, and about 11 hours of gate waits in which nothing ran. Burn-down, the late 5-hour window,
+filler entries, the launcher, the per-model fit and the cost and idle lines in 0.4.0 and 0.4.1 came out of these
+numbers. They come from one account and one project, and any other use of the same plan in those hours (claude.ai,
+interactive sessions) lands in the same readings. Read them as an order of magnitude for your own plan.
 
 ## Uninstall
 
@@ -157,9 +205,9 @@ ctx-meter stays installed and its statusline stays wired. To remove it too, run 
 ## Not verified
 
 - What an Ultra account's `rate_limits` holds. The 5-hour off switch is built for it but tested on fixtures only.
-- Linux and macOS. Real runs have only been on Windows, though the automated tests also run on Ubuntu. NestOr is
-  not verified on Linux until the maintainer tests it after release, and macOS is not verified either. This includes the
-  `PowerShell` tool in the grunt's tool list there.
+- macOS. Real runs have been on Windows and on Linux (KDE Plasma 5), and the automated tests run on Ubuntu and
+  Windows. The `PowerShell` tool in the grunt's tool list is not verified outside Windows: the Linux runs had the
+  grunt off.
 - An install from the hosted repository. The hook in a subagent, `SendMessage` resume, the 1-hour cache and
   `${CLAUDE_PLUGIN_ROOT}` were proven by loading the plugin from a local folder.
 - Whether the first Claude Code version that supports plugin `dependencies` is older than 2.1.248. The floor is
