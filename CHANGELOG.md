@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.1 (unreleased)
+## 0.4.1
 
 - Idle time per 5-hour window: `cost.mjs --windows --log <usage-log>` prints one row per window the log touches
   (reset, 5h peak, work packages merged, gate-wait and launcher-wait minutes, keep-warm chunk ends, cold resumes,
