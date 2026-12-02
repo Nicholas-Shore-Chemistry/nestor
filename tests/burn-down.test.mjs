@@ -43,6 +43,36 @@ test('effectiveLines: the weekly table of the brief', () => {
   assert.deepEqual(dis.lines, { orch: 50, worker: 65, opus: 55, stop: 80, weekly_start: 85, weekly_stop: 92 });
 });
 
+test('effectiveLines: boundaries at burnDown.hours, minHeadroom and the pace clamp', () => {
+  assert.equal(lines(week(87, 36), null).burnDown, true, 'exactly 36 h left: on');
+  assert.equal(lines(week(87, 36.01), null).burnDown, false, 'just over 36 h: off');
+  assert.equal(lines(week(87, 30), null).burnDown, true, 'headroom exactly 5: on');
+  assert.equal(lines(week(87.1, 30), null).burnDown, false, 'headroom 4.9: off');
+  assert.equal(lines(week(50, 200), null).pacePct, 0, 'more than a week left clamps to 0');
+});
+
+test('effectiveLines: opensAt, when an off burn-down will open before the reset', () => {
+  assert.equal(lines(week(86, 40), null).opensAt, NOW + 4 * H, 'headroom against weekly.stop: at burnDown.hours');
+  // 7d 88 needs a stop line of 93: reached 19.2 h before the reset (minute-floored)
+  assert.equal(lines(week(88, 30), null).opensAt, NOW + 30 * H - 1152 * M);
+  assert.equal(lines(week(93, 30), null).opensAt, null, 'needs 98 > stopMax: never');
+  assert.equal(lines(week(86, 30), null).opensAt, null, 'already on');
+  assert.equal(lines(week(86, 40), null, { config: OFF }).opensAt, null, 'disabled');
+});
+
+test('evaluate: a weekly NO-START that burn-down will lift names the opening time as resets_at', () => {
+  const r = ev(dirWith([{ five: 20, week: 86, weekReset: NOW + 40 * H }]));
+  assert.equal(r.verdict, 'NO-START');
+  assert.equal(r.resets_at, new Date(NOW + 4 * H).toISOString());
+  assert.equal(r.wait_min, 240);
+  assert.equal(r.weekly_resets_at, new Date(NOW + 40 * H).toISOString(), 'weekly_resets_at stays the reset');
+  assert.match(r.reason, /burn-down from 2026-11-30T00:23Z/);
+  // both blocking: the later of 5h reset and burn-down opening
+  const both = ev(dirWith([{ five: 60, week: 86, reset: NOW + 5 * H, weekReset: NOW + 40 * H }]));
+  assert.equal(both.resets_at, new Date(NOW + 5 * H).toISOString());
+  assert.equal(ev(dirWith([{ five: 20, week: 86, weekReset: NOW + 40 * H }]), { config: OFF }).wait_min, 40 * 60);
+});
+
 test('effectiveLines: headroom is measured against the raised stop line', () => {
   // 12 h left: stop 94.5. 7d 89 has 5.5 points: on (against weekly.stop 92 it would have 3).
   assert.equal(lines(week(89, 12), null).burnDown, true);

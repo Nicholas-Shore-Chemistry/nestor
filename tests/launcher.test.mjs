@@ -71,15 +71,27 @@ test('stale 5h lower bound that blocks waits until the 5h reset plus 2 minutes',
 });
 
 test('weekly block waits until the weekly reset (wreset), not the 5h one', { skip }, () => {
+  // 7d 93 is over the weekly stop line: no burn-down can lift it before the reset.
   const weekReset = Date.now() + 2 * 24 * HOUR;
-  const r = run([{ five: 10, week: 88, updated: Date.now() - 3 * HOUR, reset: Date.now() + HOUR, weekReset }]);
+  const r = run([{ five: 10, week: 93, updated: Date.now() - 3 * HOUR, reset: Date.now() + HOUR, weekReset }]);
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /gate NO-START .*weekly start/);
+  assert.match(r.stdout, /gate STOP .*weekly stop/);
   assert.equal(decision(r.stdout), 'wait');
   const w = waitMin(r.stdout);
   assert.ok(w >= 48 * 60 + 2 && w <= 48 * 60 + 4, `wait_min ${w}`);
   const at = Date.parse(r.stdout.match(/start_at=(\S+)/)[1].replace('Z', ':00Z'));
   assert.ok(at >= weekReset + MIN && at <= weekReset + 4 * MIN, r.stdout);
+});
+
+test('a weekly start block that burn-down will lift waits until burn-down opens, not the weekly reset', { skip }, () => {
+  // 7d 88, 48 h left: the stop line gives 5 points over 88 at 93, reached 19.2 h before the reset.
+  const weekReset = Date.now() + 2 * 24 * HOUR;
+  const r = run([{ five: 10, week: 88, updated: Date.now() - 3 * HOUR, reset: Date.now() + HOUR, weekReset }]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /gate NO-START .*weekly start\); burn-down from /);
+  assert.equal(decision(r.stdout), 'wait');
+  const w = waitMin(r.stdout);
+  assert.ok(w >= 48 * 60 - 1152 + 1 && w <= 48 * 60 - 1152 + 4, `wait_min ${w}`);
 });
 
 test('a passed reset starts at once', { skip }, () => {

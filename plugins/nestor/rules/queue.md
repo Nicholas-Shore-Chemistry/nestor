@@ -7,12 +7,12 @@ Read by the controller only, and only when the run's argument is a queue file. A
   pre-approves its `Edit`). Read it in full once at run start.
 - One entry per line, `- [ ] <brief path>`, in run order; done: `- [x] <brief path> (<date>)`. Other lines are notes.
   A brief may rely on the entries above it being merged.
-- **Filler.** An entry ending ` (filler)` runs only if the gate or tick line before its spawn has `bd=1` (burn-down);
-  else pass it by. Only fillers left, no `bd=1`: end, status line "filler left for burn-down".
+- **Filler.** An entry ending ` (filler)` runs only if the latest gate or tick before its spawn shows burn-down
+  (`bd=1`, JSON `burn_down: true`), else pass it by. Only fillers left: end, status "filler left for burn-down".
 
 ## 2. The loop
 - **Next entry.** The first `- [ ]` entry (§1 Filler). None left: report the queue done and end.
-- **Header only.** Read only the entry's header box (run skill header step).
+- **Header only.** Read only the entry's header box.
 - **Run it.** Then the run skill's next steps: gate or tick before the spawn, the spawn, return words, waits and
   timers (`controller.md` §2 and §3). Config prints and your own grunt: once per session. A fresh sub-orchestrator
   per entry, with that brief's work package and tag.
@@ -33,4 +33,4 @@ Read by the controller only, and only when the run's argument is a queue file. A
 - Before taking each entry after the first: if the latest tick's `ctx` is at or
   above `context.controllerK`, or is `?`, write the resume point and end. `/nestor:run <queue file>` in a fresh
   session goes on at the first `- [ ]` entry.
-- Before an `Edit` to the status file (it grows), Read only its end (`offset`).
+- Before an `Edit` to the status file (it grows), Read its end (`offset`).

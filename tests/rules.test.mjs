@@ -182,7 +182,7 @@ test('queue.md: short, the stop rule, the context cap, links to controller ยง2/ย
   assert.match(q, /Any return word other than `WP-DONE` stops the queue/);
   assert.match(q, /Never skip an entry/);
   // A1 filler entries: taken only in weekly burn-down (the gate's bd=1), else passed by; the end line says why
-  assert.match(q, /An entry ending ` \(filler\)` runs only if the gate or tick line before its spawn has `bd=1`/);
+  assert.match(q, /An entry ending ` \(filler\)` runs only if the latest gate or tick before its spawn shows burn-down\s+\(`bd=1`, JSON `burn_down: true`\)/);
   assert.match(q, /filler left for burn-down/);
   assert.match(q, /naming the queue file and the entry/);
   assert.match(q, /`context\.controllerK`/);

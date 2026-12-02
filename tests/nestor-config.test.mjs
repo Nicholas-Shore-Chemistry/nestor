@@ -382,7 +382,7 @@ test('grunt read bands: each lower bound must be below its upper bound; a failed
 test('burn-down and late-window keys: own ranges, not percentages; stopMax at least weekly.stop, at most 98', () => {
   for (const [key, v] of [
     ['fiveHour.lateMin', 0], ['fiveHour.lateMin', 300], ['fiveHour.lateMarginPct', 1],
-    ['weekly.burnDown.hours', 168], ['weekly.burnDown.hours', 1], ['weekly.burnDown.minHeadroom', 1],
+    ['weekly.burnDown.hours', 168], ['weekly.burnDown.hours', 24], ['weekly.burnDown.minHeadroom', 1],
     ['weekly.burnDown.stopMax', 98], ['weekly.burnDown.stopMax', 92],
   ]) {
     const [g, ...rest] = key.split('.');
@@ -394,14 +394,23 @@ test('burn-down and late-window keys: own ranges, not percentages; stopMax at le
     [{ fiveHour: { lateMin: 301 } }, 'fiveHour.lateMin'],
     [{ fiveHour: { lateMarginPct: 0 } }, 'fiveHour.lateMarginPct'],
     [{ weekly: { burnDown: { hours: 169 } } }, 'weekly.burnDown.hours'],
+    [{ weekly: { burnDown: { hours: 23 } } }, 'weekly.burnDown.hours'],
     [{ weekly: { burnDown: { stopMax: 99 } } }, 'weekly.burnDown.stopMax'],
     [{ weekly: { burnDown: { stopMax: 91 } } }, 'weekly.burnDown.stopMax'],
     [{ weekly: { burnDown: { enabled: 'yes' } } }, 'weekly.burnDown.enabled'],
   ])
     assert.ok(hasErrorFor(validateConfig(part), key), JSON.stringify(part));
   assert.match(validateConfig({ weekly: { burnDown: { stopMax: 91 } } }).errors[0], /must be at least weekly\.stop \(91 < 92\)/);
-  // A weekly.stop above stopMax fails the relation: both keys go back to their defaults.
+  // A weekly.stop above stopMax fails the relation: both keys go back to their defaults, the others stay.
   const r = loadConfig(envWithFile(JSON.stringify({ weekly: { stop: 98, start: 90 } })));
   assert.deepEqual([r.config.weekly.stop, r.config.weekly.burnDown.stopMax, r.config.weekly.start], [92, 97, 90]);
   assert.deepEqual(validateConfig(r.config).errors, []);
+  // With burn-down off the relation does not apply: weekly.stop 100 stays valid, as in 0.3.0.
+  assert.deepEqual(validateConfig({ weekly: { stop: 100, burnDown: { enabled: false } } }).errors, []);
+  const off = loadConfig(envWithFile(JSON.stringify({ weekly: { stop: 100, burnDown: { enabled: false } } })));
+  assert.deepEqual([off.config.weekly.stop, off.config.weekly.burnDown.enabled], [100, false]);
+  // A failed start/stop pair never resets the burn-down keys (no whole-group reset any more).
+  const g = loadConfig(envWithFile(JSON.stringify({ weekly: { start: 96, stop: 98, burnDown: { enabled: false } } })));
+  assert.equal(g.config.weekly.burnDown.enabled, false);
+  assert.deepEqual(validateConfig(g.config).errors, []);
 });

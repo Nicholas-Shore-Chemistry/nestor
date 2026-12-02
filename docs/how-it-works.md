@@ -126,7 +126,9 @@ Two lines move with the clock, because headroom left at a reset is lost:
   reset (for example 94.5 with 12 hours left). Burn-down is on while `7d` is at least `weekly.burnDown.minHeadroom`
   points below that stop line: then new work packages may start up to the stop line instead of `weekly.start`
   (`burn_down: true`, `bd=1`). Without the headroom no new work package starts, but the raised stop line holds, so
-  work already running is not stopped. `weekly.burnDown.enabled=false` turns both off.
+  work already running is not stopped. A weekly `NO-START` that burn-down will lift before the reset gives the time it
+opens as `resets_at` and `wait_min` (the reason says `burn-down from <time>`), so a controller or the launcher waiting
+for it wakes in time. `weekly.burnDown.enabled=false` turns all of this off.
 - **5-hour late window.** At most `fiveHour.lateMin` minutes before the 5-hour reset, each start line of the pathway
   becomes `fiveHour.<path>.stop` minus `fiveHour.lateMarginPct`, if that is higher (`late_window: true`, `late=1`):
   work that runs past the reset bills the next window. The stop line and `fiveHour.killWorkers` do not move.
@@ -566,7 +568,8 @@ node <root>/scripts/config.mjs --print --role <r>   # the block for controller, 
 
 The script checks before it writes, and writes nothing if a check fails (exit code 2). Percentages must be whole numbers
 from 1 to 100, other numbers whole and at least 1. Three keys have their own range: `fiveHour.lateMin` 0 to 300,
-`weekly.burnDown.hours` 1 to 168, `weekly.burnDown.stopMax` at least `weekly.stop` and at most 98. Per pathway, the
+`weekly.burnDown.hours` 24 to 168, `weekly.burnDown.stopMax` at most 98 and, with burn-down on, at least
+`weekly.stop`. Per pathway, the
 `orch`, `worker` and `opus` start lines must be below `stop`, and `stop` below `fiveHour.killWorkers`. `weekly.start`
 must be below `weekly.stop`, and `context.subOrchSoftK` below `context.subOrchHardK`, `grunt.coldCtxK` below
 `grunt.rotateK`, and `gate.timerMin` below 60, so the timer fires inside the 1-hour cache. It warns, without refusing,
@@ -614,11 +617,11 @@ of context, and `Min` values are minutes.
 | `fiveHour.lateMin` | `40` | Minutes before the 5-hour reset in which the start lines rise (the late window). `0` turns it off. |
 | `fiveHour.lateMarginPct` | `10` | In the late window each start line is the stop line minus this, if that is higher. |
 | `weekly.start` | `85` | No new work package at or above this weekly percentage; started ones go on. |
-| `weekly.stop` | `92` | Every action stops at or above this weekly percentage. |
+| `weekly.stop` | `92` | Every action stops at or above this weekly percentage; with burn-down on it rises over the last 24 hours. |
 | `weekly.burnDown.enabled` | `true` | Weekly burn-down: near the weekly reset, unused headroom may be spent. |
-| `weekly.burnDown.hours` | `36` | Burn-down acts only in this many hours before the weekly reset. |
+| `weekly.burnDown.hours` | `36` | Burn-down acts only in this many hours before the weekly reset. At least 24. |
 | `weekly.burnDown.minHeadroom` | `5` | New work packages start in burn-down only with this many points left below the stop line. |
-| `weekly.burnDown.stopMax` | `97` | The weekly stop line rises to this at the reset, over the last 24 hours. At least `weekly.stop`, at most 98. |
+| `weekly.burnDown.stopMax` | `97` | The weekly stop line rises to this at the reset, over the last 24 hours. At most 98; with burn-down on, at least `weekly.stop`. |
 | `context.subOrchSoftK` | `130` | A sub-orchestrator finishes its step and rotates at this context size. |
 | `context.subOrchHardK` | `150` | A sub-orchestrator rotates at once at this size. |
 | `context.controllerK` | `150` | The controller writes a resume point and ends its session at this size. |

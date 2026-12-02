@@ -173,8 +173,8 @@ ticks it.
 An entry that ends with ` (filler)`, such as `- [ ] orchestration/BRIEF-F1-tests.md (filler)`, runs only while the
 gate reports weekly burn-down (`bd=1`, see `how-it-works.md`): close to the weekly reset, with headroom that would
 otherwise expire. Otherwise the controller passes it by and takes the next entry. When only fillers are left and
-burn-down is off, the queue ends with the status line "filler left for burn-down"; start it again near the reset, or
-let the launcher do it.
+burn-down is off, the queue ends with the status line "filler left for burn-down"; start it again once the gate shows
+`bd=1`.
 
 A good filler is work you want done some time but not this week: test hardening, a docs refresh, a review of earlier
 briefs. It must stand alone (no later entry relies on it, and it relies on nothing unmerged), be low-risk (small

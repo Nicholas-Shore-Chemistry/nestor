@@ -122,7 +122,7 @@ export function unknownKeys(def, part, prefix = '', out = []) {
 // lateMin 0 turns the 5h late window off; a week has 168 h; stopMax keeps a margin below 100 for reading lag.
 const RANGE = {
   'fiveHour.lateMin': [0, 300],
-  'weekly.burnDown.hours': [1, 168],
+  'weekly.burnDown.hours': [24, 168],
   'weekly.burnDown.stopMax': [1, 98],
 };
 
@@ -178,7 +178,8 @@ function valueIssues(cfg) {
   return issues;
 }
 
-// Relations: [lower key, upper key, group keys reset when resetting both keys is not enough, equal allowed].
+// Relations: [lower key, upper key, group keys reset when resetting both keys is not enough, equal allowed,
+// condition under which the relation applies].
 const RELATIONS = [
   ...['slow', 'fast'].flatMap((p) => [
     ...['orch', 'worker', 'opus'].map((a) => [
@@ -188,8 +189,9 @@ const RELATIONS = [
     ]),
     [`fiveHour.${p}.stop`, 'fiveHour.killWorkers', [`fiveHour.${p}`, 'fiveHour.killWorkers']],
   ]),
-  ['weekly.start', 'weekly.stop', ['weekly']],
-  ['weekly.stop', 'weekly.burnDown.stopMax', ['weekly'], true],
+  ['weekly.start', 'weekly.stop', ['weekly.start', 'weekly.stop']],
+  // Only with burn-down on: a weekly.stop above 98 stays valid with burn-down off.
+  ['weekly.stop', 'weekly.burnDown.stopMax', ['weekly.stop', 'weekly.burnDown.stopMax'], true, (c) => c?.weekly?.burnDown?.enabled === true],
   ['context.subOrchSoftK', 'context.subOrchHardK', ['context']],
   ['grunt.coldCtxK', 'grunt.rotateK', ['grunt']],
   ['grunt.readLowCtxK', 'grunt.readHighCtxK', ['grunt.readLowCtxK', 'grunt.readHighCtxK']],
@@ -205,7 +207,8 @@ function relationIssues(cfg) {
   );
 }
 
-const holds = (cfg, [lo, hi, , eq]) => (eq ? getAt(cfg, lo) <= getAt(cfg, hi) : getAt(cfg, lo) < getAt(cfg, hi));
+const holds = (cfg, [lo, hi, , eq, when]) =>
+  (when && !when(cfg)) || (eq ? getAt(cfg, lo) <= getAt(cfg, hi) : getAt(cfg, lo) < getAt(cfg, hi));
 const relationMessage = (cfg, lo, hi, eq) =>
   eq
     ? `${hi}: must be at least ${lo} (${getAt(cfg, hi)} < ${getAt(cfg, lo)})`

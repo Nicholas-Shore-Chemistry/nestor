@@ -117,7 +117,8 @@ const round1 = (x) => Math.round(x * 10) / 10;
  *   The raised stop line holds without the headroom, so work that burn-down started is not stopped when it closes.
  * - 5h late window: at most `fiveHour.lateMin` minutes before the 5h reset each start line becomes
  *   max(static, stop - lateMarginPct). The 5h stop line and killWorkers never change.
- * Returns { hoursLeft, pacePct, burnDown, lateWindow, lines: { orch, worker, opus, stop, weekly_start, weekly_stop } }.
+ * `opensAt` (ms or null): when burn-down will open, if it is off now and will open before the reset.
+ * Returns { hoursLeft, pacePct, burnDown, opensAt, lateWindow, lines: { orch, worker, opus, stop, weekly_start, weekly_stop } }.
  */
 export function effectiveLines(config, week, five, now, pathway = 'slow') {
   const th = config.fiveHour[pathway];
@@ -131,12 +132,22 @@ export function effectiveLines(config, week, five, now, pathway = 'slow') {
     if (hoursLeft < 24) weeklyStop = round1(wk.stop + (bd.stopMax - wk.stop) * (1 - hoursLeft / 24));
     burnDown = typeof week.pct === 'number' && weeklyStop - week.pct >= bd.minHeadroom;
   }
+  // When burn-down is off now but will open before the weekly reset (usage only rises, so this is the earliest
+  // time): the hour mark at which the raised stop line first gives minHeadroom over the current reading.
+  let opensAt = null;
+  if (bd.enabled && hoursLeft !== null && !burnDown && typeof week.pct === 'number') {
+    const need = week.pct + bd.minHeadroom;
+    const hNeed = need <= wk.stop ? Infinity : need <= bd.stopMax ? 24 * (1 - (need - wk.stop) / (bd.stopMax - wk.stop)) : null;
+    const hOpen = hNeed === null ? null : Math.min(bd.hours, hNeed);
+    if (hOpen !== null && hOpen > 0 && hOpen < hoursLeft) opensAt = week.reset - Math.floor(hOpen * 60) * 60_000;
+  }
   const late = config.fiveHour.lateMin > 0 && live(five) && five.reset - now <= config.fiveHour.lateMin * 60_000;
   const start = (a) => (late ? Math.max(th[a], th.stop - config.fiveHour.lateMarginPct) : th[a]);
   return {
     hoursLeft: hoursLeft === null ? null : round1(hoursLeft),
     pacePct: hoursLeft === null ? null : Math.round(wk.stop * Math.min(1, Math.max(0, 1 - hoursLeft / 168))),
     burnDown,
+    opensAt,
     lateWindow: Boolean(late),
     lines: {
       orch: start('orch'),
@@ -234,7 +245,11 @@ export function evaluate({ pathway = 'slow', action = 'worker', now = Date.now()
         : action === 'orch' && week.pct >= wk.start
           ? { verdict: 'NO-START', reason: `7d ${week.pct}% >= ${wk.start}% (weekly start${bdTxt}${off})` }
           : null;
-  const weekly = (b) => ({ ...res, ...fromWindow(week), ...b });
+  // A weekly NO-START that burn-down will lift ends when burn-down opens, not at the weekly reset: resets_at and
+  // wait_min name that time, so a launcher or a controller that waits for them wakes in time.
+  const weekWin = weekBlock?.verdict === 'NO-START' && eff.opensAt ? { ...week, reset: eff.opensAt } : week;
+  if (weekWin !== week) weekBlock.reason += `; burn-down from ${new Date(eff.opensAt).toISOString().slice(0, 16)}Z`;
+  const weekly = (b) => ({ ...res, ...fromWindow(weekWin), ...b });
 
   if (!fiveOn) {
     if (!week) return noData('no weekly window in rate limits', HINTS.noWindows);
@@ -261,7 +276,7 @@ export function evaluate({ pathway = 'slow', action = 'worker', now = Date.now()
   const fiveStop = five.pct >= th.stop;
   const fiveBlock = five.pct >= th[action];
   // Both lines blocking: report the later reset, the first time both can have cleared.
-  const both = (b) => (week.reset > five.reset ? weekly(b) : { ...res, ...b });
+  const both = (b) => (weekWin.reset > five.reset ? weekly(b) : { ...res, ...b });
   if (fiveStop || weekBlock?.verdict === 'STOP') {
     const b = { verdict: 'STOP', reason: `5h ${five.pct}% (stop ${th.stop}%), 7d ${weekTxt} (stop ${wk.stop}%)${low}` };
     if (!weekBlock) return { ...res, ...b };
