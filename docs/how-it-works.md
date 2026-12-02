@@ -399,7 +399,7 @@ point; nothing is skipped.
 The controller's context grows with each brief, and a session can't clear itself. Before each entry after the first,
 at or above `context.controllerK` (or with no reading), it writes the resume point and ends; `/nestor:run <queue>` in a
 fresh session goes on at the first unticked entry. Two habits keep the growth down: the header-only read of each
-brief, and reading only the end of `STATUS.md` before appending to it. In the pm-toolkit runs the controller started
+brief, and reading only the end of `STATUS.md` before appending to it. In the benchmark runs the controller started
 near 50k (system prompt and tools) and reached 64k to 95k by its first spawn. A brief added about 15k when it ran
 straight through and 30k to 50k when it waited on the gate. At the default cap of 150k that is two briefs per
 session if every one waits, five if none does. Format, branches and the stop rule for authors are in
