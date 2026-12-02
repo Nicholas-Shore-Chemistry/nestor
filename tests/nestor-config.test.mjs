@@ -36,7 +36,7 @@ const PLAN_DEFAULTS = {
   },
   weekly: { start: 85, stop: 92, burnDown: { enabled: true, hours: 36, minHeadroom: 5, stopMax: 97 } },
   context: { subOrchSoftK: 130, subOrchHardK: 150, controllerK: 150, coldResumeK: 60 },
-  cache: { warmWindowMin: 50, keepWarm: true, keepWarmMaxMin: 180 },
+  cache: { warmWindowMin: 50, keepWarm: true, keepWarmMaxMin: 240 },
   agents: {
     slow: { workers: 2, reviewers: 1, opus: 1, opusSlots: 2 },
     fast: { workers: 4, reviewers: 1, opus: 1, opusSlots: 2 },
@@ -191,7 +191,7 @@ test('gate.timerMin above cache.warmWindowMin warns, does not refuse', () => {
 
 test('cache.keepWarm is a boolean, on by default; keepWarmMaxMin a whole number', () => {
   assert.equal(DEFAULTS.cache.keepWarm, true);
-  assert.equal(DEFAULTS.cache.keepWarmMaxMin, 180);
+  assert.equal(DEFAULTS.cache.keepWarmMaxMin, 240);
   assert.ok(hasErrorFor(validateConfig({ cache: { keepWarm: 'on' } }), 'cache.keepWarm'));
   assert.ok(hasErrorFor(validateConfig({ cache: { keepWarmMaxMin: 0 } }), 'cache.keepWarmMaxMin'));
   assert.ok(hasErrorFor(validateConfig({ cache: { keepWarmMaxMin: 1.5 } }), 'cache.keepWarmMaxMin'));

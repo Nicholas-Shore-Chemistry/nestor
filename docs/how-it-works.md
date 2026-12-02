@@ -418,10 +418,16 @@ write 1.25 to 2 times as much.
 - **Keep-warm.** The reset lies after `warm-until`, `cache.keepWarm` is on and the wait is at most
   `cache.keepWarmMaxMin`. The controller waits in chunks of `cache.warmWindowMin` and after each sends `KEEPWARM <n>`,
   which the sub-orchestrator answers with `OK` and nothing else. Each such turn costs about a tenth of its context and
-  renews the 1-hour cache, so a three-hour wait costs the sub-orchestrator about 0.3 of its context against 1.25 or more
+  renews the 1-hour cache, so a four-hour wait costs the sub-orchestrator about 0.4 of its context against 1.25 or more
   for a restart; the controller adds two small turns of its own per chunk. The turn runs above the stop line by design,
   so the rules allow it only while 5-hour usage is at least five points below `fiveHour.killWorkers` and never on a
   weekly stop; `SendMessage` passes the spawn guard, so nothing else enforces this.
+  The keep-warm turn is a fixed, minimal blip: `KEEPWARM <n>` in, the single word `OK` out, no tool call, no tick;
+  the controller's own blip is the next chunk call alone. The context comes from cache, so at the fitted cache-read
+  weight (about 0.02, `calibrate.mjs`) a blip on a 60k context costs about 0.01 to 0.02 5-hour points, while a cold
+  start of controller and sub-orchestrator reads about 80k tokens fresh. The four-hour cap covers a gate wait that
+  starts after the first hour of a 5-hour window, so a run or queue that closes mid-window stays warm until the reset
+  instead of ending the session.
 - **Cold restart.** Anything else (keep-warm off, a longer wait, `warm-until=none`, a failed limit, or a headless
   run). A fresh sub-orchestrator writes its whole start-up block at the write rate and re-reads brief, handoff and
   repository, so it costs well over its context size; it is still right when the wait is long or the old context is
@@ -628,7 +634,7 @@ of context, and `Min` values are minutes.
 | `context.coldResumeK` | `60` | Largest controller context that may be resumed cold after a gate wait; above it the controller writes a resume point and ends its session. |
 | `cache.warmWindowMin` | `50` | Minutes after its last request that a sub-orchestrator counts as warm. |
 | `cache.keepWarm` | `true` | Keeps a waiting sub-orchestrator (and the controller) warm with one tiny turn per window instead of letting it go cold. Turn off with `/nestor:config`, group `cache`. |
-| `cache.keepWarmMaxMin` | `180` | Longest usage wait that keep-warm covers; longer waits go cold. |
+| `cache.keepWarmMaxMin` | `240` | Longest usage wait that keep-warm covers; longer waits go cold. |
 | `agents.slow.workers` | `2` | Slow pathway: parallel workers at most. |
 | `agents.slow.reviewers` | `1` | Slow pathway: reviewers at a time at most. |
 | `agents.slow.opus` | `1` | Slow pathway: Opus agents below the sub-orchestrator at most. |
