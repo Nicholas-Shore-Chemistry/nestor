@@ -1,6 +1,12 @@
 # Changelog
 
-## 0.3.1 (unreleased)
+## 0.4.0
+
+- Keep-warm cap raised: `cache.keepWarmMaxMin` 180 -> 240. A gate wait of up to four hours now keeps controller and
+  sub-orchestrator warm with the `KEEPWARM <n>` / `OK` blip instead of going cold; above `context.coldResumeK` a cold
+  wait ended the session, which stopped a queue that closed early in a 5-hour window. The blip is documented with its
+  cost in `docs/how-it-works.md`. No rule text changed (#44).
+- ctx-meter dependency `^0.6.0` (first reading per session, #44).
 
 - Weekly burn-down and 5-hour late window: the gate's lines now move with the clock (`effectiveLines()` in
   `usage-gate.mjs`). In the last `weekly.burnDown.hours` (36) before the weekly reset the weekly stop line rises over

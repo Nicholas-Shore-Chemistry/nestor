@@ -33,7 +33,7 @@ export const DEFAULTS = deepFreeze({
   },
   weekly: { start: 85, stop: 92, burnDown: { enabled: true, hours: 36, minHeadroom: 5, stopMax: 97 } },
   context: { subOrchSoftK: 130, subOrchHardK: 150, controllerK: 150, coldResumeK: 60 },
-  cache: { warmWindowMin: 50, keepWarm: true, keepWarmMaxMin: 180 },
+  cache: { warmWindowMin: 50, keepWarm: true, keepWarmMaxMin: 240 },
   agents: {
     slow: { workers: 2, reviewers: 1, opus: 1, opusSlots: 2 },
     fast: { workers: 4, reviewers: 1, opus: 1, opusSlots: 2 },
