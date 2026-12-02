@@ -31,8 +31,10 @@ const PLAN_DEFAULTS = {
     slow: { orch: 50, worker: 65, opus: 55, stop: 80 },
     fast: { orch: 40, worker: 55, opus: 45, stop: 70 },
     killWorkers: 95,
+    lateMin: 40,
+    lateMarginPct: 10,
   },
-  weekly: { start: 85, stop: 92 },
+  weekly: { start: 85, stop: 92, burnDown: { enabled: true, hours: 36, minHeadroom: 5, stopMax: 97 } },
   context: { subOrchSoftK: 130, subOrchHardK: 150, controllerK: 150, coldResumeK: 60 },
   cache: { warmWindowMin: 50, keepWarm: true, keepWarmMaxMin: 180 },
   agents: {
@@ -73,7 +75,7 @@ test('flatten gives dotted keys', () => {
   assert.equal(f['fiveHour.slow.orch'], 50);
   assert.equal(f['gate.fiveHour.enabled'], true);
   assert.equal(f['agents.subOrchs'], 1);
-  assert.equal(Object.keys(f).length, 49);
+  assert.equal(Object.keys(f).length, 55);
   assert.ok(Object.values(f).every((v) => ['number', 'boolean', 'string'].includes(typeof v)));
   assert.deepEqual(Object.keys(f).filter((k) => typeof f[k] === 'string'), ['gate.awakeFile']);
 });
@@ -281,7 +283,7 @@ test('loadConfig: failed relation resets both keys', () => {
   assert.equal(r.config.fiveHour.slow.worker, 65);
   assert.equal(r.config.fiveHour.slow.stop, 80);
   assert.equal(r.config.fiveHour.slow.orch, 45); // not part of the failed relation
-  assert.deepEqual(r.config.weekly, { start: 85, stop: 92 });
+  assert.deepEqual(r.config.weekly, PLAN_DEFAULTS.weekly);
   for (const k of ['fiveHour.slow.worker', 'fiveHour.slow.stop', 'weekly.start', 'weekly.stop'])
     assert.ok(r.fallbacks.includes(k), k);
   assert.deepEqual(validateConfig(r.config).errors, []);
@@ -375,4 +377,40 @@ test('grunt read bands: each lower bound must be below its upper bound; a failed
     const keep = loadConfig(envWithFile(JSON.stringify({ grunt: { [lo]: 7, [hi]: 9 } })));
     assert.deepEqual([keep.config.grunt[lo], keep.config.grunt[hi]], [7, 9], lo);
   }
+});
+
+test('burn-down and late-window keys: own ranges, not percentages; stopMax at least weekly.stop, at most 98', () => {
+  for (const [key, v] of [
+    ['fiveHour.lateMin', 0], ['fiveHour.lateMin', 300], ['fiveHour.lateMarginPct', 1],
+    ['weekly.burnDown.hours', 168], ['weekly.burnDown.hours', 24], ['weekly.burnDown.minHeadroom', 1],
+    ['weekly.burnDown.stopMax', 98], ['weekly.burnDown.stopMax', 92],
+  ]) {
+    const [g, ...rest] = key.split('.');
+    const part = rest.reduceRight((acc, k) => ({ [k]: acc }), v);
+    assert.deepEqual(validateConfig({ [g]: part }).errors, [], `${key}=${v}`);
+  }
+  for (const [part, key] of [
+    [{ fiveHour: { lateMin: -1 } }, 'fiveHour.lateMin'],
+    [{ fiveHour: { lateMin: 301 } }, 'fiveHour.lateMin'],
+    [{ fiveHour: { lateMarginPct: 0 } }, 'fiveHour.lateMarginPct'],
+    [{ weekly: { burnDown: { hours: 169 } } }, 'weekly.burnDown.hours'],
+    [{ weekly: { burnDown: { hours: 23 } } }, 'weekly.burnDown.hours'],
+    [{ weekly: { burnDown: { stopMax: 99 } } }, 'weekly.burnDown.stopMax'],
+    [{ weekly: { burnDown: { stopMax: 91 } } }, 'weekly.burnDown.stopMax'],
+    [{ weekly: { burnDown: { enabled: 'yes' } } }, 'weekly.burnDown.enabled'],
+  ])
+    assert.ok(hasErrorFor(validateConfig(part), key), JSON.stringify(part));
+  assert.match(validateConfig({ weekly: { burnDown: { stopMax: 91 } } }).errors[0], /must be at least weekly\.stop \(91 < 92\)/);
+  // A weekly.stop above stopMax fails the relation: both keys go back to their defaults, the others stay.
+  const r = loadConfig(envWithFile(JSON.stringify({ weekly: { stop: 98, start: 90 } })));
+  assert.deepEqual([r.config.weekly.stop, r.config.weekly.burnDown.stopMax, r.config.weekly.start], [92, 97, 90]);
+  assert.deepEqual(validateConfig(r.config).errors, []);
+  // With burn-down off the relation does not apply: weekly.stop 100 stays valid, as in 0.3.0.
+  assert.deepEqual(validateConfig({ weekly: { stop: 100, burnDown: { enabled: false } } }).errors, []);
+  const off = loadConfig(envWithFile(JSON.stringify({ weekly: { stop: 100, burnDown: { enabled: false } } })));
+  assert.deepEqual([off.config.weekly.stop, off.config.weekly.burnDown.enabled], [100, false]);
+  // A failed start/stop pair never resets the burn-down keys (no whole-group reset any more).
+  const g = loadConfig(envWithFile(JSON.stringify({ weekly: { start: 96, stop: 98, burnDown: { enabled: false } } })));
+  assert.equal(g.config.weekly.burnDown.enabled, false);
+  assert.deepEqual(validateConfig(g.config).errors, []);
 });

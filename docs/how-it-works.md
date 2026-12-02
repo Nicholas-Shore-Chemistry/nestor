@@ -85,16 +85,20 @@ node <root>/scripts/usage-gate.mjs --path <slow|fast> --action <orch|worker|opus
 ```
 
 `--brief` prints one short line instead of the JSON: verdict, `5h`, `7d`, `reset` (UTC, to the minute), `wait`
-(minutes), `kill`, `now`, and `reason` when the verdict is not `GO`. The JSON stays the default; the hook and scripts
+(minutes), `kill`, `now`, `bd=1` and `late=1` only while burn-down or the late window is on (see below), and `reason`
+when the verdict is not `GO`. The JSON stays the default; the hook and scripts
 use it.
 
 `--action` is `orch` for a new sub-orchestrator or a run start, `opus` for an Opus agent, and `worker` for everything
 else. The script prints one JSON line with `verdict`, `reason`, `hint`, `resets_at`, `wait_min`, `weekly_resets_at`,
-`kill_workers`, `headless` and `now`, the time of the reading. `resets_at` and `wait_min` belong to the window that
-blocks: the weekly one on a weekly `NO-START` or `STOP`, the later of the two when both block, the 5-hour one
-otherwise. `weekly_resets_at` is always the weekly reset, also on `GO`. With `--log` it creates the log's folder if it
-is missing, so a fresh project needs no `mkdir`. It creates one level only: a path with more missing folders gets no
-log line, and the verdict is unchanged.
+`kill_workers`, `headless`, `weekly_hours_left`, `weekly_pace_pct`, `burn_down`, `late_window`, `lines` and `now`, the
+time of the reading. `lines` holds the lines in use for this call (`orch`, `worker`, `opus`, `stop`, `weekly_start`,
+`weekly_stop`); `weekly_pace_pct` is `weekly.stop` times the share of the week gone, a mark to compare `7d` with. They
+are null, and the two flags false, when the gate is off or the arguments are bad. `resets_at` and `wait_min` belong to
+the window that blocks: the weekly one on a weekly `NO-START` or `STOP`, the later of the two when both block, the
+5-hour one otherwise. `weekly_resets_at` is always the weekly reset, also on `GO`. With `--log` it creates the log's
+folder if it is missing, so a fresh project needs no `mkdir`. It creates one level only: a path with more missing
+folders gets no log line, and the verdict is unchanged.
 
 | Verdict | Exit code | Meaning |
 |---|---|---|
@@ -114,6 +118,24 @@ of your week, keep it lower to leave room for other work. Usage only rises insid
 over a line still blocks, and a 5-hour reset does not lift it. When the 5-hour reading reaches `fiveHour.killWorkers`,
 `kill_workers` is true, and the rules tell the orchestrator to stop running workers and rebuild from git and their
 report files.
+
+Two lines move with the clock, because headroom left at a reset is lost:
+
+- **Weekly burn-down.** In the last `weekly.burnDown.hours` before the weekly reset, the weekly stop line stays at
+  `weekly.stop` while 24 hours or more are left and then rises in a straight line to `weekly.burnDown.stopMax` at the
+  reset (for example 94.5 with 12 hours left). Burn-down is on while `7d` is at least `weekly.burnDown.minHeadroom`
+  points below that stop line: then new work packages may start up to the stop line instead of `weekly.start`
+  (`burn_down: true`, `bd=1`). Without the headroom no new work package starts, but the raised stop line holds, so
+  work already running is not stopped. A weekly `NO-START` that burn-down will lift before the reset gives the time it
+opens as `resets_at` and `wait_min` (the reason says `burn-down from <time>`), so a controller or the launcher waiting
+for it wakes in time. `weekly.burnDown.enabled=false` turns all of this off.
+- **5-hour late window.** At most `fiveHour.lateMin` minutes before the 5-hour reset, each start line of the pathway
+  becomes `fiveHour.<path>.stop` minus `fiveHour.lateMarginPct`, if that is higher (`late_window: true`, `late=1`):
+  work that runs past the reset bills the next window. The stop line and `fiveHour.killWorkers` do not move.
+  `fiveHour.lateMin=0` turns it off. With the 5-hour check off there is no late window.
+
+Both are worked out at each call from the reset times, so a `--wait` returns `GO` when either one opens, not only at
+a reset. The spawn guard uses the same lines.
 
 `NO-DATA` denies safely. The gate answers `NO-DATA` when no snapshot holds rate limits, when the newest reading is older
 than `gate.freshMin`, when the 5-hour window is missing, or when the window has passed its reset. A plan without
@@ -238,9 +260,10 @@ node <root>/scripts/tick.mjs --path <slow|fast> --action <orch|worker|opus> [--t
 GO 5h=37 7d=17 reset=2026-11-13T11:40Z wait=212 ctx=87k turns=41 kill=0 now=2026-11-13T08:28Z
 ```
 
-A verdict other than `GO` adds `reason="..."`, and `wreset=<weekly reset>` right after `reset=` when the two differ
-(for example a 5-hour `NO-START`); a `GO` line leaves it out to stay short. `NO-DATA` adds `needs_reading=1` when the
-window has reset and no reading exists yet, and a headless session adds `headless=1`. If the context check fails
+A verdict other than `GO` adds `reason="..."`, and `wreset=<weekly reset>` right after `reset=` when the two differ (for
+example a 5-hour `NO-START`); a `GO` line leaves it out to stay short. `NO-DATA` adds `needs_reading=1` when the window
+has reset and no reading exists yet, and a headless session adds `headless=1`. `bd=1` and `late=1` follow `now=` while
+burn-down or the late window is on; a queue takes `(filler)` entries only on `bd=1`. If the context check fails
 (ctx-meter missing, no transcript found), the line says `ctx=?`; the verdict and the exit code do not change. `--json`
 prints `{"gate": ..., "ctx": ...}` with the full objects. The sub-orchestrator passes `--tag`, the controller
 `--session-id`.
@@ -544,12 +567,15 @@ node <root>/scripts/config.mjs --print --role <r>   # the block for controller, 
 ```
 
 The script checks before it writes, and writes nothing if a check fails (exit code 2). Percentages must be whole numbers
-from 1 to 100, other numbers whole and at least 1. Per pathway, the `orch`, `worker` and `opus` start lines must be
-below `stop`, and `stop` below `fiveHour.killWorkers`. `weekly.start` must be below `weekly.stop`, and
-`context.subOrchSoftK` below `context.subOrchHardK`, `grunt.coldCtxK` below `grunt.rotateK`, and `gate.timerMin` below
-60, so the timer fires inside the 1-hour cache. It warns, without refusing, when `agents.subOrchs` or an
-`agents.<path>.opus` value is above 1, when `gate.timerMin` is above `cache.warmWindowMin`, and when `cache.keepWarm` is
-on with `cache.keepWarmMaxMin` at or below `cache.warmWindowMin` (keep-warm would never apply).
+from 1 to 100, other numbers whole and at least 1. Three keys have their own range: `fiveHour.lateMin` 0 to 300,
+`weekly.burnDown.hours` 24 to 168, `weekly.burnDown.stopMax` at most 98 and, with burn-down on, at least
+`weekly.stop`. Per pathway, the
+`orch`, `worker` and `opus` start lines must be below `stop`, and `stop` below `fiveHour.killWorkers`. `weekly.start`
+must be below `weekly.stop`, and `context.subOrchSoftK` below `context.subOrchHardK`, `grunt.coldCtxK` below
+`grunt.rotateK`, and `gate.timerMin` below 60, so the timer fires inside the 1-hour cache. It warns, without refusing,
+when `agents.subOrchs` or an `agents.<path>.opus` value is above 1, when `gate.timerMin` is above `cache.warmWindowMin`,
+and when `cache.keepWarm` is on with `cache.keepWarmMaxMin` at or below `cache.warmWindowMin` (keep-warm would never
+apply).
 
 If a file on disk is unreadable or breaks these checks anyway, NestOr never opens the gate because of it. Each bad key
 falls back to its default, and the gate's reason says so.
@@ -588,8 +614,14 @@ of context, and `Min` values are minutes.
 | `fiveHour.fast.opus` | `45` | Fast pathway: no new Opus agent at or above this. |
 | `fiveHour.fast.stop` | `70` | Fast pathway: stop at or above this. |
 | `fiveHour.killWorkers` | `95` | At or above this, running workers are stopped. |
+| `fiveHour.lateMin` | `40` | Minutes before the 5-hour reset in which the start lines rise (the late window). `0` turns it off. |
+| `fiveHour.lateMarginPct` | `10` | In the late window each start line is the stop line minus this, if that is higher. |
 | `weekly.start` | `85` | No new work package at or above this weekly percentage; started ones go on. |
-| `weekly.stop` | `92` | Every action stops at or above this weekly percentage. |
+| `weekly.stop` | `92` | Every action stops at or above this weekly percentage; with burn-down on it rises over the last 24 hours. |
+| `weekly.burnDown.enabled` | `true` | Weekly burn-down: near the weekly reset, unused headroom may be spent. |
+| `weekly.burnDown.hours` | `36` | Burn-down acts only in this many hours before the weekly reset. At least 24. |
+| `weekly.burnDown.minHeadroom` | `5` | New work packages start in burn-down only with this many points left below the stop line. |
+| `weekly.burnDown.stopMax` | `97` | The weekly stop line rises to this at the reset, over the last 24 hours. At most 98; with burn-down on, at least `weekly.stop`. |
 | `context.subOrchSoftK` | `130` | A sub-orchestrator finishes its step and rotates at this context size. |
 | `context.subOrchHardK` | `150` | A sub-orchestrator rotates at once at this size. |
 | `context.controllerK` | `150` | The controller writes a resume point and ends its session at this size. |

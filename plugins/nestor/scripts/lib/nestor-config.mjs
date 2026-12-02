@@ -28,8 +28,10 @@ export const DEFAULTS = deepFreeze({
     slow: { orch: 50, worker: 65, opus: 55, stop: 80 },
     fast: { orch: 40, worker: 55, opus: 45, stop: 70 },
     killWorkers: 95,
+    lateMin: 40,
+    lateMarginPct: 10,
   },
-  weekly: { start: 85, stop: 92 },
+  weekly: { start: 85, stop: 92, burnDown: { enabled: true, hours: 36, minHeadroom: 5, stopMax: 97 } },
   context: { subOrchSoftK: 130, subOrchHardK: 150, controllerK: 150, coldResumeK: 60 },
   cache: { warmWindowMin: 50, keepWarm: true, keepWarmMaxMin: 180 },
   agents: {
@@ -116,7 +118,15 @@ export function unknownKeys(def, part, prefix = '', out = []) {
   return out;
 }
 
-const isPercentKey = (key) => key.startsWith('fiveHour.') || key.startsWith('weekly.');
+// Keys with their own inclusive range [min, max]; they are not percentages even inside fiveHour or weekly.
+// lateMin 0 turns the 5h late window off; a week has 168 h; stopMax keeps a margin below 100 for reading lag.
+const RANGE = {
+  'fiveHour.lateMin': [0, 300],
+  'weekly.burnDown.hours': [24, 168],
+  'weekly.burnDown.stopMax': [1, 98],
+};
+
+const isPercentKey = (key) => (key.startsWith('fiveHour.') || key.startsWith('weekly.')) && !Object.hasOwn(RANGE, key);
 
 // Keys with an upper bound (exclusive). The reply timer must fire inside the 1 h prompt cache.
 const BELOW = { 'gate.timerMin': 60 };
@@ -153,9 +163,11 @@ function valueIssues(cfg) {
           issues.push({ key, message: `${key}: must be an absolute path` });
       } else if (typeof v !== 'number' || !Number.isSafeInteger(v)) {
         issues.push({ key, message: `${key}: must be a whole number` });
+      } else if (Object.hasOwn(RANGE, key) && (v < RANGE[key][0] || v > RANGE[key][1])) {
+        issues.push({ key, message: `${key}: must be between ${RANGE[key][0]} and ${RANGE[key][1]}` });
       } else if (isPercentKey(key) && (v < 1 || v > 100)) {
         issues.push({ key, message: `${key}: must be between 1 and 100` });
-      } else if (!isPercentKey(key) && v < 1) {
+      } else if (!isPercentKey(key) && !Object.hasOwn(RANGE, key) && v < 1) {
         issues.push({ key, message: `${key}: must be at least 1` });
       } else if (Object.hasOwn(BELOW, key) && v >= BELOW[key]) {
         issues.push({ key, message: `${key}: must be below ${BELOW[key]}` });
@@ -166,7 +178,8 @@ function valueIssues(cfg) {
   return issues;
 }
 
-// Relations: [lower key, upper key, group keys reset when resetting both keys is not enough].
+// Relations: [lower key, upper key, group keys reset when resetting both keys is not enough, equal allowed,
+// condition under which the relation applies].
 const RELATIONS = [
   ...['slow', 'fast'].flatMap((p) => [
     ...['orch', 'worker', 'opus'].map((a) => [
@@ -176,7 +189,9 @@ const RELATIONS = [
     ]),
     [`fiveHour.${p}.stop`, 'fiveHour.killWorkers', [`fiveHour.${p}`, 'fiveHour.killWorkers']],
   ]),
-  ['weekly.start', 'weekly.stop', ['weekly']],
+  ['weekly.start', 'weekly.stop', ['weekly.start', 'weekly.stop']],
+  // Only with burn-down on: a weekly.stop above 98 stays valid with burn-down off.
+  ['weekly.stop', 'weekly.burnDown.stopMax', ['weekly.stop', 'weekly.burnDown.stopMax'], true, (c) => c?.weekly?.burnDown?.enabled === true],
   ['context.subOrchSoftK', 'context.subOrchHardK', ['context']],
   ['grunt.coldCtxK', 'grunt.rotateK', ['grunt']],
   ['grunt.readLowCtxK', 'grunt.readHighCtxK', ['grunt.readLowCtxK', 'grunt.readHighCtxK']],
@@ -187,10 +202,17 @@ const RELATIONS = [
 function relationIssues(cfg) {
   const bad = new Set(valueIssues(cfg).map((i) => i.key));
   const covered = (key) => [...bad].some((b) => key === b || key.startsWith(`${b}.`));
-  return RELATIONS.filter(([lo, hi]) => !covered(lo) && !covered(hi) && !(getAt(cfg, lo) < getAt(cfg, hi))).map(
-    ([lo, hi, group]) => ({ lo, hi, group, message: `${lo}: must be below ${hi} (${getAt(cfg, lo)} >= ${getAt(cfg, hi)})` }),
+  return RELATIONS.filter((rel) => !covered(rel[0]) && !covered(rel[1]) && !holds(cfg, rel)).map(
+    ([lo, hi, group, eq]) => ({ lo, hi, group, message: relationMessage(cfg, lo, hi, eq) }),
   );
 }
+
+const holds = (cfg, [lo, hi, , eq, when]) =>
+  (when && !when(cfg)) || (eq ? getAt(cfg, lo) <= getAt(cfg, hi) : getAt(cfg, lo) < getAt(cfg, hi));
+const relationMessage = (cfg, lo, hi, eq) =>
+  eq
+    ? `${hi}: must be at least ${lo} (${getAt(cfg, hi)} < ${getAt(cfg, lo)})`
+    : `${lo}: must be below ${hi} (${getAt(cfg, lo)} >= ${getAt(cfg, hi)})`;
 
 function softWarnings(cfg) {
   const w = [];
@@ -269,9 +291,9 @@ export function loadConfig(env = process.env) {
       reset(issue.key);
     }
     for (const rel of RELATIONS) {
-      const [lo, hi] = rel;
-      if (getAt(cfg, lo) < getAt(cfg, hi)) continue;
-      errors.push(`${lo}: must be below ${hi} (${getAt(cfg, lo)} >= ${getAt(cfg, hi)})`);
+      const [lo, hi, , eq] = rel;
+      if (holds(cfg, rel)) continue;
+      errors.push(relationMessage(cfg, lo, hi, eq));
       reset(lo);
       reset(hi);
     }
