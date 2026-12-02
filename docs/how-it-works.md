@@ -325,7 +325,7 @@ At a work package's end the controller puts one line into its `WP-DONE` status l
 
 ```
 node <root>/scripts/cost.mjs --log orchestration/usage-log.jsonl (--tag <project>-<wp> | --session-id <id>) [--json]
-cost 5h=29 7d=4 wall=31m wait=0m agents=7 (gp 6, nestor 1) usd=8.2
+cost 5h=29 7d=4 wall=31m wait=0m idle=0m agents=7 (gp 6, nestor 1) usd=8.2
 ```
 
 It reads the usage log only, plus the session's ctx-meter snapshot for the cost. `--tag <project>-<wp>` takes every
@@ -336,13 +336,33 @@ package by order: report, merge and tick rows to the one before, spawn, wait and
 - `5h` and `7d`: the sum of rises between fresh readings inside one window. A new window counts from its first
   reading, so use between a reset and that reading is not seen. The readings are account-wide: other use in the same
   minutes counts too.
-- `wall`: first to last row per session, summed. `wait`: minutes the gate waited (`wait` rows).
+- `wall`: first to last row per session, summed. `wait`: minutes the gate waited (`wait` and `keepwarm` rows).
+- `idle`: gate-wait time as intervals: from a `NO-START`, `STOP`, `TIMEOUT` or `NO-DATA` on a `wait`, `keepwarm` or
+  `spawn:*` row to the next `GO` of the same session, or to the session's last row if none came (the session ended
+  at a closed gate). A `NO-START` on a report row opens none: workers still run. `--json` splits it by 5-hour window
+  (`idle_by_window`); minutes after a reset and before the next window's first reading have `resets_at: null`.
 - `agents`: per type, spawn rows or report rows, whichever is more (a resumed sub-orchestrator reports twice).
 - `usd`: `cost.total_cost_usd` from the statusline snapshot, Claude Code's API-price estimate. It covers the
   sub-agents too: priced from the transcripts, two benchmark sessions matched it within 0.5 %. A session that ran
   other packages too (a queue) cannot be split and prints `usd=?`, as does a missing snapshot.
 - `nostart=` and `stop=` appear when the gate said so at least once. `--json` adds the per-type spawn and report
   counts and the yield: `usd_per_7d` (USD per weekly point) and `ratio_5h_7d`.
+
+`cost.mjs --windows --log orchestration/usage-log.jsonl [--json]` reads the whole log instead and prints one row per
+5-hour window, known from its readings as the five hours before its `resets_at`:
+
+```
+window 2026-11-21T21:30Z peak=59 merged=1 wait=134m
+nowin peak=? merged=0 wait=40m
+total windows=24 merged=14 wait=666m (6 waits) launcher=0m nowin=40m keepwarm=0 cold_resumes=4 cold_ends=7
+```
+
+- `peak`: the highest fresh 5-hour reading. `merged`: work packages whose last `merge` row lies in the window.
+- `wait`: the `idle` intervals' minutes inside the window; `launcher`: the shell waits of `nestor-next`
+  (`launcher-wait` rows). Minutes in no known window go to the `nowin` row: mostly the time between a reset and
+  the gate's next reading.
+- `keepwarm`: keep-warm chunks that ended without `GO`, one `KEEPWARM` turn each (or a cold turn past the limit).
+  `cold_resumes`: first rows of a sub-orchestrator `-n2` or later. `cold_ends`: sessions whose last row is not `GO`.
 
 ## Context caps
 
@@ -422,6 +442,7 @@ write 1.25 to 2 times as much.
   for a restart; the controller adds two small turns of its own per chunk. The turn runs above the stop line by design,
   so the rules allow it only while 5-hour usage is at least five points below `fiveHour.killWorkers` and never on a
   weekly stop; `SendMessage` passes the spawn guard, so nothing else enforces this.
+  Each chunk is logged as `--event keepwarm`, so `cost.mjs --windows` counts the blips.
   The keep-warm turn is a fixed, minimal blip: `KEEPWARM <n>` in, the single word `OK` out, no tool call, no tick;
   the controller's own blip is the next chunk call alone. The context comes from cache, so at the fitted cache-read
   weight (about 0.02, `calibrate.mjs`) a blip on a 60k context costs about 0.01 to 0.02 5-hour points, while a cold

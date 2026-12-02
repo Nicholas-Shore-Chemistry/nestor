@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.1 (unreleased)
+
+- Idle time per 5-hour window: `cost.mjs --windows --log <usage-log>` prints one row per window the log touches
+  (reset, 5h peak, work packages merged, gate-wait and launcher-wait minutes, keep-warm chunk ends, cold resumes,
+  sessions that ended at a closed gate) and a total; minutes between a reset and the next reading go to a `nowin`
+  row. The cost line adds `idle=` (gate-wait intervals, from a non-`GO` `wait`, `keepwarm` or spawn gate to the next
+  `GO`), split by window in `--json` (`idle_by_window`). Over the benchmark log it gives the six gate waits of about
+  11 h and the review's peaks per window (#44).
+- Keep-warm chunks log `--event keepwarm` instead of `wait` (`controller.md` §3; new event in `usage-gate.mjs`).
+  Byte-neutral: shorter wording elsewhere in `controller.md` §3 (#44).
+- `nestor-next` appends one `launcher-wait` line per shell wait to `<project>/orchestration/usage-log.jsonl`, also
+  when the wait is cut short (#44).
+
 ## 0.4.0
 
 - Keep-warm cap raised: `cache.keepWarmMaxMin` 180 -> 240. A gate wait of up to four hours now keeps controller and

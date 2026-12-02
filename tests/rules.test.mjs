@@ -317,3 +317,7 @@ test('minor-only reviews get no fix dispatch: next task, own few-line fix, or CA
   for (const s of ['`Minors: fix`', '`CARRIED MINORS: HANDOFF-<wp>-review<n>.md <finding numbers>`'])
     assert.ok(doc.includes(s), s);
 });
+
+test('keep-warm chunks log their own event (P4)', () => {
+  assert.match(R['controller.md'], /\*\*Chunks:\*\* background gate `--wait --brief --event keepwarm`/);
+});
