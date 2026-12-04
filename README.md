@@ -189,6 +189,18 @@ filler entries, the launcher, the per-model fit and the cost and idle lines in 0
 numbers. They come from one account and one project, and any other use of the same plan in those hours (claude.ai,
 interactive sessions) lands in the same readings. Read them as an order of magnitude for your own plan.
 
+## Add-ons
+
+Two desktop tools ship with NestOr. Neither is a plugin: you install each as your desktop user, outside Claude Code.
+
+- **NestOr awake** ([tools/keep-awake](tools/keep-awake/README.md)) keeps a Linux host awake while its window is
+  open, for unattended runs (see "Keeping the host awake").
+- **NestOr questions** ([tools/questions](tools/questions/README.md)) shows the open questions of a project one at a
+  time, large and wrapped, with an answer box below. It saves the answer into the same file, in place, while Claude
+  may be writing to that file too. The file format is in [docs/open-questions.md](docs/open-questions.md); a brief
+  names it for questions the owner should answer between runs. Linux, Python 3.9+ and PyQt5; `install.sh` checks
+  the prerequisites and installs only after you confirm.
+
 ## Uninstall
 
 ```
@@ -213,6 +225,8 @@ ctx-meter stays installed and its statusline stays wired. To remove it too, run 
 - Whether the first Claude Code version that supports plugin `dependencies` is older than 2.1.248. The floor is
   proven for the cache setting.
 - The grunt's effect on usage, as said above.
+- NestOr questions outside KDE Plasma 5 on Ubuntu 24.04, and `install.sh` on Fedora, Arch and openSUSE (tested
+  with stand-ins for their package managers only).
 
 ## Credit
 
