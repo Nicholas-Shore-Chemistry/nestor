@@ -43,6 +43,7 @@ Owner ruling 2026-11-22: **no functional changes upstream.**
 Confirmed.
 **Confirmed 2026-11-23** (live session): as written.
 - with a list item the owner added
+| Q67 | Effort fields. | Leaf sums. | 04 | Confirm. | Summing happens only in the app. |
 
 ## Round 3 (2026-11-22): status
 
