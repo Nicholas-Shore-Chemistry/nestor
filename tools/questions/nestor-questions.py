@@ -892,6 +892,8 @@ if HAVE_QT:
                 return True
             self.draft_timer.stop()
             if self.gone or (self.refresh() and self.gone):
+                if not self.edited():
+                    return True
                 self.write_draft()
                 return self.ask_leave_gone(self.q)
             if not self.edited():
@@ -956,10 +958,18 @@ if HAVE_QT:
             qs = [b.q for b in vis]
             if not qs:
                 return
-            i = qs.index(self.q) if self.q in qs else -1
-            j = i + d
-            if 0 <= j < len(qs):
-                self.go(qs[j])
+            if self.q in qs:
+                j = qs.index(self.q) + d
+                if 0 <= j < len(qs):
+                    self.go(qs[j])
+                return
+            # the current question is gone from the file (or filtered out): move by number
+            n = int(self.q[1:]) if self.q else -1
+            after = [q for q in qs if int(q[1:]) > n]
+            before = [q for q in qs if int(q[1:]) < n]
+            target = (after[0] if after else None) if d > 0 else (before[-1] if before else None)
+            if target:
+                self.go(target)
 
         def step_segment(self, d):
             n = self.seg_box.count()
@@ -1054,6 +1064,7 @@ if HAVE_QT:
             while self.chip_flow.count():
                 w = self.chip_flow.takeAt(0).widget()
                 if w:
+                    w.hide()
                     w.deleteLater()
             t = theme_tokens(self.theme)
             pt = max(8, self.font_pt - 2)
@@ -1070,11 +1081,21 @@ if HAVE_QT:
                     f" border: {3 if cur else 1}px solid {t['focus'] if cur else t['chip_' + st]};"
                     f" font-weight: {'bold' if cur else 'normal'}; }}")
                 chip.clicked.connect(lambda _=False, q=b.q: self.go(q))
+                chip.ensurePolished()  # so that its size hint already has the chip style
+                chip.show()
                 self.chip_flow.addWidget(chip)
-            row = QtGui.QFontMetrics(QtGui.QFont(self.font().family(), pt)).height() + 12
-            w = max(self.chip_area.viewport().width(), 200)
+            # Up to three rows show at once; more scroll inside the bar.
+            first = self.chip_flow.itemAt(0)
+            row = first.sizeHint().height() if first else 24
+            sp = self.chip_flow.spacing()
+            w = max(self.chip_area.width() - self.chip_area.verticalScrollBar().sizeHint().width(), 200)
             h = self.chip_flow.heightForWidth(w)
-            self.chip_area.setFixedHeight(min(max(h, row), 3 * row + 8) + 4)
+            self.chip_host.setMinimumHeight(h)
+            self.chip_area.setFixedHeight(min(max(h, row), 3 * row + 2 * sp) + 2)
+            cur = next((self.chip_flow.itemAt(i).widget() for i in range(self.chip_flow.count())
+                        if self.chip_flow.itemAt(i).widget().text() == self.q), None)
+            if cur is not None:
+                QtCore.QTimer.singleShot(0, lambda c=cur: self.chip_area.ensureWidgetVisible(c, 0, 4))
 
         def render_fields(self):
             if not hasattr(self, "fields"):

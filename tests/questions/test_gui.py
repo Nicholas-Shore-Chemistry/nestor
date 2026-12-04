@@ -158,6 +158,15 @@ class GuiTest(unittest.TestCase):
         self.assertEqual(nq.Drafts().get(self.seg1, "Q04"), "for a removed question")
         self.assertIn("no longer in the file", self.win.status.text())
 
+    def test_question_gone_untouched_moves_on_without_asking(self):
+        self.win.go("Q04")
+        self.claude_edit("### Q04 · open", "### Q40 · open")
+        self.win.refresh()  # as the file watcher does
+        self.assertTrue(self.win.gone)
+        self.win.step(-1)
+        self.assertEqual(self.win.q, "Q03")
+        self.assertNotIn(("gone", "Q04"), self.asked)
+
     def test_filter_unanswered(self):
         self.win.filter_box.setChecked(True)
         self.assertEqual([self.win.chip_flow.itemAt(i).widget().text() for i in range(self.win.chip_flow.count())],
@@ -213,6 +222,18 @@ class GuiTest(unittest.TestCase):
         self.assertEqual(self.win.font_pt, 11)
         QTest.keyClick(self.win, QtCore.Qt.Key_0, QtCore.Qt.ControlModifier)
         self.assertEqual(self.win.font_pt, 12)
+
+    def test_chip_bar_grows_to_show_wrapped_rows(self):
+        with open(self.seg2, "w", encoding="utf-8") as f:
+            f.write("# R02 — many\n\n" + "".join(
+                f"### Q{n} · open\n**Question:** q{n}\n**Answer:**\n\n" for n in range(100, 140)))
+        self.win.resize(900, 700)
+        self.win.go(None, self.seg2)
+        QTest.qWait(50)
+        chip_h = self.win.chip_flow.itemAt(0).sizeHint().height()
+        need = self.win.chip_flow.heightForWidth(self.win.chip_area.viewport().width())
+        self.assertGreater(need, 2 * chip_h, "40 chips wrap into three rows or more at 900 px")
+        self.assertGreaterEqual(self.win.chip_area.height(), min(need, 3 * chip_h))
 
     def test_screenshots(self):
         out = os.environ.get("NQ_SCREENSHOTS")

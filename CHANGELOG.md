@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+- New add-on `nestor-questions` (`tools/questions`): a PyQt5 window that shows one open question at a time (number,
+  status, Question, Assumption, Affects, Owner action, Claude's notes), wrapped and formatted, with a plain-text answer
+  box. Overview bar with one chip per question, segment selector, "unanswered only" filter, light and dark themes
+  (core tokens, instance overrides in `~/.config/nestor-questions/theme.json`), `Ctrl` `+`/`-` font size,
+  `Alt+Left`/`Alt+Right`. It re-reads the file before every navigation and save (SHA-256), splices only the answer
+  and the status word into the file as it is on disk, writes in place (owner, group and mode unchanged), asks before
+  it overwrites an answer changed on disk, and keeps typed text as a draft after a 2 s pause.
+- `tools/questions/install.sh`: checks Python, PyQt5 and the desktop session, prints the package command for apt-get,
+  dnf, pacman or zypper and runs it only after `y`, offers a private venv instead, installs the script and a menu
+  entry; `--check`, `--uninstall`, `--purge`.
+- `tools/questions/migrate.py`: turns an older file with one table row per question into segment files; writes
+  nothing unless every question appears exactly once and every answer reads back unchanged.
+- `docs/open-questions.md`: the format (one block per question, one file per segment in `docs/questions/`, found
+  by search, no index file). `docs/writing-briefs.md` points to it from "What a brief holds".
+
 ## 0.4.1
 
 - Idle time per 5-hour window: `cost.mjs --windows --log <usage-log>` prints one row per window the log touches

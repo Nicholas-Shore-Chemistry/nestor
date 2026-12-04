@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=NestOr questions
+Comment=Answer open questions one at a time; answers are saved into the questions files
+TryExec=nestor-questions
+Exec=nestor-questions
+Terminal=false
+Icon=help-faq
+Categories=Utility;Development;
+StartupWMClass=nestor-questions
