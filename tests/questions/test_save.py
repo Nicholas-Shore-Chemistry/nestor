@@ -181,6 +181,7 @@ class DraftsStateTest(unittest.TestCase):
             self.assertGreaterEqual(nq.contrast(tok["label"], tok["page"]), 7, name)
             self.assertGreaterEqual(nq.contrast(tok["notes"], tok["page"]), 7, name)
             self.assertGreaterEqual(nq.contrast(tok["text"], tok["box"]), 7, name)
+            self.assertGreaterEqual(nq.contrast(tok["text"], tok["code_bg"]), 7, name)
             for st in nq.STATUSES:
                 self.assertGreaterEqual(nq.contrast(tok["chip_text_" + st], tok["chip_" + st]), 4.5, f"{name} {st}")
 
