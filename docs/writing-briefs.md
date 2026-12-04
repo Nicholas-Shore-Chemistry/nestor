@@ -19,6 +19,8 @@ alone: assume no memory of earlier work and no chat history. You start a run wit
 7. Tasks. Each one lists the files it touches and a numbered set of steps with checkboxes. Give exact commands and say
    what counts as a pass.
 8. Acceptance. The checks that decide whether the whole brief is done.
+9. Open questions. Where questions for the owner go: a segment file in `docs/questions/`, one block per question,
+   in the format of [open-questions.md](open-questions.md). Only blockers are asked before the run.
 
 ## Sizing tasks
 
