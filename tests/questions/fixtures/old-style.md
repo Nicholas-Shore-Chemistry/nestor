@@ -57,6 +57,12 @@ Confirmed.
 
 Recorded by the controller session. Q66 is now a ruling.
 
+- **Q08.** Confirmed: the store keeps it in memory
+  until the app restarts.
+- **Q01 to Q02.** Confirmed as assumed.
+- **New, separate small build: a test.** Stays in the intro.
+- **Q99 confirmed.** No such question; stays in the intro.
+
 ## Round 17 (2026-11-29): screens-a design gaps
 
 Rows from the review of screens-a.

@@ -36,6 +36,8 @@ HEADING_RE = re.compile(r"^#{1,6}\s")
 SEP_RE = re.compile(r"^(?=.*\|)(?=.*---)[\s|:-]+$")
 ROW_Q_RE = re.compile(r"^\|\s*(Q\d+)\b(.*)$")
 NOTE_LEAD_RE = re.compile(r"^\*\*(Resolved|Partly)", re.I)
+# a rulings list item: "- **Q124.** Confirmed: …", "- **Q120 to Q123.** …", "- **Q158 confirmed.** …"
+RULING_RE = re.compile(r"^- \*\*(Q\d+)(?:\s+to\s+(Q\d+))?\b[^*\n]*\*\*")
 
 COLUMNS = {
     "num": ("#", "q", "no", "nr", "no."),
@@ -201,6 +203,9 @@ def migrate(text: str) -> List[Segment]:
             if cols is None:
                 segs[-1].intro += [line, nxt]
             i += 1  # the separator line goes with its header
+        elif RULING_RE.match(line):
+            flush()
+            segs[-1].intro.append(line)
         elif line.startswith("|"):
             flush()
             m = ROW_Q_RE.match(line)
@@ -215,7 +220,41 @@ def migrate(text: str) -> List[Segment]:
             segs[-1].intro.append(line)
         i += 1
     flush()
+    _rulings_to_answers(segs)
     return segs
+
+
+def _rulings_to_answers(segs: List[Segment]) -> None:
+    """Move rulings list items out of the intros into the answers of the questions they name. Owners often answered
+    a round in a "rulings" list under the table instead of in the rows. An item whose question is not in the file
+    stays in the intro."""
+    blocks = {b.q: b for s in segs for b in s.blocks}
+    for seg in segs:
+        kept: List[str] = []
+        lines, i = seg.intro, 0
+        while i < len(lines):
+            m = RULING_RE.match(lines[i])
+            if not m:
+                kept.append(lines[i])
+                i += 1
+                continue
+            j = i + 1
+            while j < len(lines) and lines[j].strip() and lines[j][:1] in (" ", "\t"):
+                j += 1
+            item = lines[i:j]
+            a = int(m.group(1)[1:])
+            b = int(m.group(2)[1:]) if m.group(2) else a
+            targets = [blocks.get(f"Q{n:02d}") or blocks.get(f"Q{n}") for n in range(a, b + 1)]
+            if not targets or b < a or any(t is None for t in targets):
+                kept += item
+            else:
+                text = "\n".join([item[0][2:]] + [re.sub(r"^ {1,2}", "", l) for l in item[1:]])
+                for t in targets:
+                    t.answer = "\n\n".join(x for x in (t.answer, text) if x)
+                    if t.status == "open":
+                        t.status = "answered"
+            i = j
+        seg.intro = kept
 
 
 def render(seg: Segment) -> str:

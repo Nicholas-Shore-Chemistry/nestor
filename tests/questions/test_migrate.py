@@ -35,7 +35,7 @@ class MigrateTest(unittest.TestCase):
     def test_blocks_and_statuses(self):
         self.assertEqual(
             {q: b.status for q, b in self.blocks.items()},
-            {"Q01": "answered", "Q02": "answered", "Q05": "resolved", "Q07": "partly", "Q08": "open",
+            {"Q01": "answered", "Q02": "answered", "Q05": "resolved", "Q07": "partly", "Q08": "answered",
              "Q65": "resolved", "Q66": "answered", "Q67": "answered", "Q192": "answered", "Q193": "open"},
         )
 
@@ -51,8 +51,10 @@ class MigrateTest(unittest.TestCase):
 
     def test_answers_and_notes(self):
         b = self.blocks
-        self.assertEqual(b["Q01"].answer, "The baseline strictly defines only deliverables.\nI want to go a step beyond that.")
-        self.assertEqual(b["Q02"].answer, "YES")
+        r = "\n\n**Q01 to Q02.** Confirmed as assumed."  # from the rulings list, test_rulings_list_items_become_answers
+        self.assertEqual(b["Q01"].answer,
+                         "The baseline strictly defines only deliverables.\nI want to go a step beyond that." + r)
+        self.assertEqual(b["Q02"].answer, "YES" + r)
         self.assertEqual(b["Q05"].answer, "One call per entity is fine.")
         self.assertEqual(b["Q05"].notes, "**Resolved 2026-11-22 (Round 3):** single calls, see Q65.")
         self.assertEqual(b["Q07"].answer, "")
@@ -78,6 +80,16 @@ class MigrateTest(unittest.TestCase):
         self.assertIn("| Q05 | resolved | deployed |", r03)
         self.assertIn("Recorded by the controller session. Q66 is now a ruling.", r03)
         self.assertEqual(nq.parse(r03.encode()), [])
+
+    def test_rulings_list_items_become_answers(self):
+        self.assertEqual(self.blocks["Q08"].answer,
+                         "**Q08.** Confirmed: the store keeps it in memory\nuntil the app restarts.")
+        self.assertTrue(self.blocks["Q01"].answer.endswith("\n\n**Q01 to Q02.** Confirmed as assumed."))
+        self.assertTrue(self.blocks["Q02"].answer.endswith("\n\n**Q01 to Q02.** Confirmed as assumed."))
+        r03 = mg.render(self.by["R03-status.md"])
+        self.assertNotIn("**Q08.**", r03)
+        self.assertIn("- **New, separate small build: a test.** Stays in the intro.", r03)
+        self.assertIn("- **Q99 confirmed.** No such question; stays in the intro.", r03)
 
     def test_check_passes_and_counts(self):
         self.assertEqual(mg.check(OLD, self.segs), [])
