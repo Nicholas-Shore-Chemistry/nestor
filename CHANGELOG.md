@@ -3,7 +3,8 @@
 ## Unreleased
 
 - `docs/writing-briefs.md`: new sections "Models and effort" (take seats from the `workflow.md` §3 table, not from
-  the previous brief; Opus only for security-relevant work with the reason in brackets; no up-front `effort high`)
+  the previous brief; Opus builds only for security-relevant or complicated tasks, with the reason in brackets, or
+  a Sonnet build with an Opus review; no up-front `effort high`)
   and "Design documents" (name the sections a task needs; split a design document that spans several aspects into
   one part file per aspect plus an index, as its own mechanical brief).
 - New tool `tools/brief-check/check-brief-models.mjs`: checks a brief's `Models:` line against that rule, from the

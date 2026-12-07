@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Checks the `Models:` header of NestOr briefs (orchestration/BRIEF-*.md) against the seat rule of
-// docs/writing-briefs.md ("Models and effort"): Opus only for security-relevant work, with the reason in brackets;
-// no effort high set up front.
+// docs/writing-briefs.md ("Models and effort"): an Opus implementation seat needs its reason in brackets, either a
+// security part or `complex: <what makes it hard>`; Opus review seats need none; no effort high set up front.
 //
 // Two uses:
 //   node check-brief-models.mjs <brief.md>...      CLI: prints findings, exit 1 on any
@@ -12,6 +12,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const SECURITY = /secur|auth|login|credential|secret|token|identit|role|access|permission|gate|lock|csp|migration|injection|sandbox|privacy/i;
+const COMPLEX = /\bcomplex:\s*[^\s)]/i;
+const REVIEW = /\breview/i;
 const BRIEF = /(^|\/)orchestration\/BRIEF-[^/]*\.md$/;
 const HEADER_END = /^(Grunt|Reads|Project root|Tracker|Pathway|Minors|Closing):|^#|^\s*$/;
 
@@ -42,7 +44,9 @@ export function check(file) {
   for (const s of seats(text)) {
     const o = outside(s);
     if (/\beffort high\b/i.test(o)) found.push(`effort high set up front: "${s}". Use medium; NestOr escalates at fix round 3.`);
-    if (/\bopus\b/i.test(o) && !SECURITY.test(inside(s))) found.push(`Opus without a security reason in brackets: "${s}". Use Sonnet, or name the security part (workflow.md §3).`);
+    const why = inside(s);
+    if (/\bopus\b/i.test(o) && !REVIEW.test(o) && !SECURITY.test(why) && !COMPLEX.test(why))
+      found.push(`Opus without a reason in brackets: "${s}". Use Sonnet (an Opus review may catch the hard parts), or name the security part, or write "(complex: <what makes it hard>)".`);
   }
   return found.map((f) => `${path.basename(file)}: ${f}`);
 }
@@ -64,7 +68,7 @@ function hook(input) {
   files = [...new Set(files)].filter((f) => BRIEF.test(f) && !/\/archive\//.test(f) && fs.existsSync(f));
   const found = files.flatMap(check);
   if (found.length) {
-    process.stderr.write(`Brief model rule (writing-briefs.md, "Models and effort"): Opus only for security-relevant work, no up-front effort high.\n${found.join('\n')}\nFix the Models: line now.\n`);
+    process.stderr.write(`Brief model rule (writing-briefs.md, "Models and effort"): Opus builds only for security-relevant or complex work, reason in brackets; no up-front effort high.\n${found.join('\n')}\nFix the Models: line now.\n`);
     process.exit(2);
   }
 }

@@ -32,17 +32,23 @@ whole work package. Implementation tasks on Opus are the largest avoidable cost 
   `plugins/nestor/rules/workflow.md` §3, also when you write the fifth brief of a series. Don't copy the line of the
   brief before: its tasks had other risks.
 - **Sonnet by default.** UI, schema, store, export, tests, docs and design text get Sonnet, medium effort (low for
-  mechanical edits). That a task is large, or that several files must agree, is not a reason for Opus.
-- **Opus only for security-relevant work,** with the reason in brackets right after the seat:
-  `T2 Opus, effort medium (session token handling)`. Security-relevant means auth, identity, roles, access lists,
-  gate or lock enforcement, CSP, secrets handling, live data migration, and reviews of such diffs.
+  mechanical edits). That a task is large, or that several files must agree, is not on its own a reason for Opus.
+- **Opus for an implementation task only in two cases,** each with its reason in brackets right after the seat:
+  - Security-relevant work: auth, identity, roles, access lists, gate or lock enforcement, CSP, secrets handling, live
+    data migration. Name the security part: `T2 Opus, effort medium (session token handling)`.
+  - A complicated task, where a Sonnet build would likely leave bugs that one fix round does not clear, or would
+    likely end up coded very inefficiently. Start the reason with `complex:` and name what makes it hard:
+    `T3 Opus, effort medium (complex: incremental re-layout must stay linear in the number of notes)`.
+- **Or keep the build on Sonnet and put Opus on the review.** For a complicated task that is often the cheaper
+  choice: an Opus reviewer that catches the bugs or the inefficient code sends them back as fix findings. A review
+  seat on Opus needs no reason in brackets.
 - **No `effort high` up front.** Start at medium. The sub-orchestrator moves a task up one tier at fix round 3
   (see "Return words").
 - One seat per task, separated by `;` or `. `, for example:
 
 ```
-Models: T1 Sonnet, effort medium; T2 Opus, effort medium (role checks on the share route).
-One review, Sonnet, effort medium.
+Models: T1 Sonnet, effort medium; T2 Opus, effort medium (role checks on the share route);
+T3 Sonnet, effort medium. One review, Opus, effort medium.
 ```
 
 [`tools/brief-check`](../tools/brief-check/README.md) checks this line. Run it on your briefs, or install it as a

@@ -35,7 +35,17 @@ test('Opus without a security reason fails', () => {
   const { file } = brief('Models: T1 Opus, effort medium (three screens must agree); T2 Sonnet, effort medium.');
   const r = cli(file);
   assert.equal(r.status, 1);
-  assert.match(r.stdout, /Opus without a security reason/);
+  assert.match(r.stdout, /Opus without a reason/);
+});
+
+test('Opus with a complex: reason passes, an empty one fails', () => {
+  assert.equal(cli(brief('Models: T1 Opus, effort medium (complex: incremental layout must stay linear).').file).status, 0);
+  assert.equal(cli(brief('Models: T1 Opus, effort medium (complex:).').file).status, 1);
+});
+
+test('an Opus review seat needs no reason, but not at effort high', () => {
+  assert.equal(cli(brief('Models: T1 Sonnet, effort medium. One review, Opus, effort medium.').file).status, 0);
+  assert.equal(cli(brief('Models: T1 Sonnet, effort medium. One review, Opus, effort high.').file).status, 1);
 });
 
 test('effort high up front fails, also on a continuation line', () => {
@@ -61,7 +71,7 @@ test('hook: Write of a bad brief exits 2 with findings on stderr', () => {
   assert.equal(r.status, 2);
   assert.match(r.stderr, /Fix the Models: line now/);
   assert.match(r.stderr, /effort high/);
-  assert.match(r.stderr, /Opus without a security reason/);
+  assert.match(r.stderr, /Opus without a reason/);
 });
 
 test('hook: Bash that names a brief is checked', () => {
