@@ -89,7 +89,7 @@ test('every /nestor:<skill> named in docs exists under plugins/nestor/skills', (
 });
 
 test('every script named in docs exists', () => {
-  const dirs = [path.join(ROOT, 'plugins', 'nestor', 'scripts'), path.join(ROOT, 'plugins', 'nestor', 'scripts', 'lib'), path.join(ROOT, 'tools'), path.join(ROOT, 'tools', 'brief-check')];
+  const dirs = [path.join(ROOT, 'plugins', 'nestor', 'scripts'), path.join(ROOT, 'plugins', 'nestor', 'scripts', 'lib'), path.join(ROOT, 'tools')];
   let n = 0;
   for (const f of DOC_FILES)
     for (const m of text(f).matchAll(/\b([a-z][a-z-]*\.mjs)\b/g)) {
@@ -149,9 +149,9 @@ test('LICENSE is MIT, Nicholas Shore', () => {
   assert.match(lic, /Copyright \(c\) 2026 Nicholas Shore/);
 });
 
-test('CHANGELOG has 0.4.1 and versions agree with the manifests', () => {
+test('CHANGELOG has 0.4.2 and versions agree with the manifests', () => {
   const m = /^## (\d+\.\d+\.\d+)\s*$/m.exec(read('CHANGELOG.md'));
-  assert.equal(m?.[1], '0.4.1');
+  assert.equal(m?.[1], '0.4.2');
   assert.equal(readJson('.claude-plugin', 'marketplace.json').version, m[1]);
   assert.equal(readJson('plugins', 'nestor', '.claude-plugin', 'plugin.json').version, m[1]);
 });

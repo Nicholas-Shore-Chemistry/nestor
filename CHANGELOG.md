@@ -2,14 +2,16 @@
 
 ## Unreleased
 
+## 0.4.2
+
 - `docs/writing-briefs.md`: new sections "Models and effort" (take seats from the `workflow.md` §3 table, not from
   the previous brief; Opus builds only for security-relevant or complicated tasks, with the reason in brackets, or
   a Sonnet build with an Opus review; no up-front `effort high`)
   and "Design documents" (name the sections a task needs; split a design document that spans several aspects into
   one part file per aspect plus an index, as its own mechanical brief).
-- New tool `tools/brief-check/check-brief-models.mjs`: checks a brief's `Models:` line against that rule, from the
-  command line or as a `PostToolUse` hook that reports findings to Claude right after a brief is written.
-
+- New plugin hook `check-brief-models.mjs` (`PostToolUse` on `Write`, `Edit`, `MultiEdit`, `Bash`): checks the
+  `Models:` line of each `orchestration/BRIEF-*.md` that is saved and reports findings to Claude, which fixes the
+  line. Also runs from the command line.
 - New add-on `nestor-questions` (`tools/questions`): a PyQt5 window that shows one open question at a time (number,
   status, Question, Assumption, Affects, Owner action, Claude's notes), wrapped and formatted, with a plain-text answer
   box. Overview bar with one chip per question, segment selector, "unanswered only" filter, light and dark themes

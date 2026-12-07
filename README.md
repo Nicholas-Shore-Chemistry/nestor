@@ -14,8 +14,9 @@ NestOr brings three agents: `nestor:nestor` runs one work package, `nestor:worke
 5 minutes on an external job, and `nestor:grunt` is an optional Haiku helper for mechanical jobs. It brings four skills,
 `/nestor:setup`, `/nestor:config`, `/nestor:run` and `/nestor:teardown`. You start each one yourself, and none is loaded
 into a session until then, so sessions that don't orchestrate carry no NestOr skill text. A hook on `Agent` and `Task`
-denies a NestOr spawn when the usage gate says no. Short rules for levels, pathways, waiting and context limits are read
-only during a run.
+denies a NestOr spawn when the usage gate says no, and a hook on file writes checks the `Models:` line of each brief
+you save (see [docs/writing-briefs.md](docs/writing-briefs.md), "Models and effort"). Short rules for levels,
+pathways, waiting and context limits are read only during a run.
 
 Two shell tools come with it. `nestor-next` ([tools/launcher](tools/launcher/README.md)) waits in your shell until the
 gate opens and only then starts a session; `nestor-awake` ([tools/keep-awake](tools/keep-awake/README.md)) keeps a
@@ -200,10 +201,6 @@ Two desktop tools ship with NestOr. Neither is a plugin: you install each as you
   may be writing to that file too. The file format is in [docs/open-questions.md](docs/open-questions.md); a brief
   names it for questions the owner should answer between runs. Linux, Python 3.9+ and PyQt5; `install.sh` checks
   the prerequisites and installs only after you confirm.
-
-One more tool is for whoever writes briefs: **brief-check** ([tools/brief-check](tools/brief-check/README.md)) checks
-the `Models:` line of a brief against the seat rule in [docs/writing-briefs.md](docs/writing-briefs.md), on the
-command line or as a Claude Code hook.
 
 ## Uninstall
 

@@ -51,8 +51,11 @@ Models: T1 Sonnet, effort medium; T2 Opus, effort medium (role checks on the sha
 T3 Sonnet, effort medium. One review, Opus, effort medium.
 ```
 
-[`tools/brief-check`](../tools/brief-check/README.md) checks this line. Run it on your briefs, or install it as a
-`PostToolUse` hook so that each brief is checked as soon as it is saved.
+The plugin checks this line for you. Its hook `check-brief-models.mjs` runs after every `Write`, `Edit` or `Bash`
+call that saves an `orchestration/BRIEF-*.md` (briefs under `archive/` are skipped). On a finding it reports to
+Claude, which fixes the line in its next turn; it never edits a brief or blocks a call. An Opus seat passes when its
+brackets name a security part or hold `complex:` followed by text, or when the seat is a review. You can also run it
+by hand: `node <plugin root>/scripts/check-brief-models.mjs orchestration/BRIEF-*.md` prints `OK` or the findings.
 
 ## Design documents
 

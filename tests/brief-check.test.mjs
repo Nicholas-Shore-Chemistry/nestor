@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const script = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'tools', 'brief-check', 'check-brief-models.mjs');
+const script = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'nestor', 'scripts', 'check-brief-models.mjs');
 
 function brief(models) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'brief-check-'));
