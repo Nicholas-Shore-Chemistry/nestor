@@ -6,13 +6,14 @@ alone: assume no memory of earlier work and no chat history. You start a run wit
 ## What a brief holds
 
 1. A header box for the sub-orchestrator. The pathway (`Pathway: slow` or `Pathway: fast`), the model and effort
-   for each kind of agent, and where a review is wanted. Add `Grunt: off` here if this run should not use a grunt,
-   and `Minors: fix` if minor review findings must be fixed within this work package (see below).
-   Name the work package here too. Keep the box within the brief's first 20 lines: the controller reads only those
-   and leaves the rest to the sub-orchestrator.
+   for each kind of agent (the `Models:` line, see "Models and effort"), and where a review is wanted. Add
+   `Grunt: off` here if this run should not use a grunt, and `Minors: fix` if minor review findings must be fixed
+   within this work package (see below). Name the work package here too. Keep the box within the brief's first 20
+   lines: the controller reads only those and leaves the rest to the sub-orchestrator.
 2. Goal. One or two sentences: what exists when the work is done.
 3. Why. The reason, so that a worker can make a sensible call on a detail the brief did not foresee.
-4. Spec. Where the requirements live, as paths, with the sections that apply. Don't paste whole documents.
+4. Spec. Where the requirements live, as paths, with the sections that apply. Don't paste whole documents, and
+   don't point a task at a whole design document when it needs one part of it (see "Design documents").
 5. Global constraints. Rules that hold for every task: branch names, commit identity, files that must not change,
    things never to print.
 6. Review focus. What a reviewer should look hardest at.
@@ -21,6 +22,48 @@ alone: assume no memory of earlier work and no chat history. You start a run wit
 8. Acceptance. The checks that decide whether the whole brief is done.
 9. Open questions. Where questions for the owner go: a segment file in `docs/questions/`, one block per question,
    in the format of [open-questions.md](open-questions.md). Only blockers are asked before the run.
+
+## Models and effort
+
+A brief's `Models:` line overrides the sub-orchestrator's own choice, so a wrong seat there runs unchecked for the
+whole work package. Implementation tasks on Opus are the largest avoidable cost of a run; reviews are a small part.
+
+- **Take seats from the table, not from earlier briefs.** Before you write a `Models:` line, read the model table in
+  `plugins/nestor/rules/workflow.md` §3, also when you write the fifth brief of a series. Don't copy the line of the
+  brief before: its tasks had other risks.
+- **Sonnet by default.** UI, schema, store, export, tests, docs and design text get Sonnet, medium effort (low for
+  mechanical edits). That a task is large, or that several files must agree, is not a reason for Opus.
+- **Opus only for security-relevant work,** with the reason in brackets right after the seat:
+  `T2 Opus, effort medium (session token handling)`. Security-relevant means auth, identity, roles, access lists,
+  gate or lock enforcement, CSP, secrets handling, live data migration, and reviews of such diffs.
+- **No `effort high` up front.** Start at medium. The sub-orchestrator moves a task up one tier at fix round 3
+  (see "Return words").
+- One seat per task, separated by `;` or `. `, for example:
+
+```
+Models: T1 Sonnet, effort medium; T2 Opus, effort medium (role checks on the share route).
+One review, Sonnet, effort medium.
+```
+
+[`tools/brief-check`](../tools/brief-check/README.md) checks this line. Run it on your briefs, or install it as a
+`PostToolUse` hook so that each brief is checked as soon as it is saved.
+
+## Design documents
+
+Every task that names a design document loads it, and every worker turn re-sends it. A design document that covers
+several design aspects (screens, the data model, an interface, export) therefore costs every task that needs only
+one of them.
+
+- **Name the part, not the document.** Give the file and the section headings a task needs. A worker reads those
+  sections with offset and limit, not the whole file.
+- **Split a document that spans several aspects.** When a design document stretches over more than one design
+  aspect, or past what a worker should load for one task (as a rule of thumb, around 30 KB), split it before you
+  write the briefs that use it: one file per aspect (one screen, one topic) in a folder named after the document,
+  and the original file kept as a short index with what every reader needs (principles, shared terms) and a table of
+  the part files. Move the text unchanged; a split is not a rewrite.
+- Make the split its own small brief: a mechanical task at low effort, with a check that the moved text is identical
+  to the original. Point the briefs that follow at the part files.
+- New design work goes into a part file of its own from the start, not onto the end of a large document.
 
 ## Sizing tasks
 

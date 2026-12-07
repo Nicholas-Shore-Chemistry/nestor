@@ -89,7 +89,7 @@ test('every /nestor:<skill> named in docs exists under plugins/nestor/skills', (
 });
 
 test('every script named in docs exists', () => {
-  const dirs = [path.join(ROOT, 'plugins', 'nestor', 'scripts'), path.join(ROOT, 'plugins', 'nestor', 'scripts', 'lib'), path.join(ROOT, 'tools')];
+  const dirs = [path.join(ROOT, 'plugins', 'nestor', 'scripts'), path.join(ROOT, 'plugins', 'nestor', 'scripts', 'lib'), path.join(ROOT, 'tools'), path.join(ROOT, 'tools', 'brief-check')];
   let n = 0;
   for (const f of DOC_FILES)
     for (const m of text(f).matchAll(/\b([a-z][a-z-]*\.mjs)\b/g)) {

@@ -201,6 +201,10 @@ Two desktop tools ship with NestOr. Neither is a plugin: you install each as you
   names it for questions the owner should answer between runs. Linux, Python 3.9+ and PyQt5; `install.sh` checks
   the prerequisites and installs only after you confirm.
 
+One more tool is for whoever writes briefs: **brief-check** ([tools/brief-check](tools/brief-check/README.md)) checks
+the `Models:` line of a brief against the seat rule in [docs/writing-briefs.md](docs/writing-briefs.md), on the
+command line or as a Claude Code hook.
+
 ## Uninstall
 
 ```
