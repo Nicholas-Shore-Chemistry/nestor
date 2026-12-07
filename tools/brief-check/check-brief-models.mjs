@@ -65,7 +65,8 @@ function hook(input) {
       if (/^BRIEF-.*\.md$/.test(f) && Date.now() - fs.statSync(p).mtimeMs < 120000) files.push(p);
     }
   }
-  files = [...new Set(files)].filter((f) => BRIEF.test(f) && !/\/archive\//.test(f) && fs.existsSync(f));
+  const slash = (f) => f.replace(/\\/g, '/'); // Windows paths
+  files = [...new Set(files)].filter((f) => BRIEF.test(slash(f)) && !/\/archive\//.test(slash(f)) && fs.existsSync(f));
   const found = files.flatMap(check);
   if (found.length) {
     process.stderr.write(`Brief model rule (writing-briefs.md, "Models and effort"): Opus builds only for security-relevant or complex work, reason in brackets; no up-front effort high.\n${found.join('\n')}\nFix the Models: line now.\n`);
