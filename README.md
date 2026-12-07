@@ -1,4 +1,5 @@
-<img width="1536" height="1024" alt="nestor-crop" src="https://github.com/user-attachments/assets/f13180e2-da5a-4840-9029-6723d53146c7" />
+<img width="1536" height="624" alt="nestor-crop" src="https://github.com/user-attachments/assets/0a1c01f8-931a-4a23-80f5-b4b1a722e464" />
+
 
 # NestOr
 
