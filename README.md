@@ -1,3 +1,5 @@
+<img width="1536" height="1024" alt="nestor-crop" src="https://github.com/user-attachments/assets/f13180e2-da5a-4840-9029-6723d53146c7" />
+
 # NestOr
 
 NestOr lets you start a long Claude Code job and walk away. A usage gate checks your 5-hour and weekly limits before
