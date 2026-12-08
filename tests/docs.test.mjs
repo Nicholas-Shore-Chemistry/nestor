@@ -105,7 +105,8 @@ export function longProseLines(md, limit = 120) {
   let fence = false;
   md.split(/\r?\n/).forEach((l, i) => {
     if (l.trimStart().startsWith('```')) fence = !fence;
-    else if (!fence && !l.trimStart().startsWith('|') && [...l].length > limit) found.push(i + 1);
+    else if (!fence && !l.trimStart().startsWith('|') && !/^\s*<[^<>]+>\s*$/.test(l) && [...l].length > limit)
+      found.push(i + 1);
   });
   return found;
 }
@@ -117,6 +118,8 @@ test('prose in the README, CHANGELOG and docs keeps the 120-column wrap', () => 
 test('the wrap check counts characters, skips tables and code, and catches long prose', () => {
   assert.deepEqual(longProseLines(`${'§'.repeat(120)}\n| ${'x'.repeat(130)} |\n\`\`\`\n${'y'.repeat(130)}\n\`\`\``), []);
   assert.deepEqual(longProseLines(`ok\n${'z '.repeat(61)}`), [2]);
+  assert.deepEqual(longProseLines(`<img alt="banner" src="${'u'.repeat(130)}" />`), []);
+  assert.deepEqual(longProseLines(`text <b>${'w'.repeat(120)}</b>`), [1]);
 });
 
 test('the ## headings in docs/how-it-works.md are unique', () => {
@@ -149,9 +152,9 @@ test('LICENSE is MIT, Nicholas Shore', () => {
   assert.match(lic, /Copyright \(c\) 2026 Nicholas Shore/);
 });
 
-test('CHANGELOG has 0.4.2 and versions agree with the manifests', () => {
+test('CHANGELOG has 0.4.3 and versions agree with the manifests', () => {
   const m = /^## (\d+\.\d+\.\d+)\s*$/m.exec(read('CHANGELOG.md'));
-  assert.equal(m?.[1], '0.4.2');
+  assert.equal(m?.[1], '0.4.3');
   assert.equal(readJson('.claude-plugin', 'marketplace.json').version, m[1]);
   assert.equal(readJson('plugins', 'nestor', '.claude-plugin', 'plugin.json').version, m[1]);
 });

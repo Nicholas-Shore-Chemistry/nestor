@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.3
+
 - New plugin hook `git-guard.mjs` (`PreToolUse` on `Bash`, every agent and the main session): denies blanket staging,
   `git add` with `-A`, `--all`, `-u`, `--update`, `-f`, `--force`, `--no-ignore-removal` or a whole-tree pathspec
   (`.`, `./`, `*`, `:/`, `:(top)`), and `git commit -a`/`--all`, also behind `git -C <dir>`, other global options and
@@ -11,6 +13,7 @@
   also asked for the handoff, and auto mode then denied the worker's `git add` of its own handoff.
 - `workflow.md`: dropped the note that a pipe into `grep` or `tail` needs its own allow rule; the command rule allows
   no pipes.
+- Docs wrap check skips lines that hold only an HTML tag, such as the README banner image.
 
 ## 0.4.2
 
