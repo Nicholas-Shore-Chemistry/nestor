@@ -30,9 +30,9 @@ test('plugin depends on ctx-meter ^0.6.0', () => {
   assert.deepEqual(plugin().dependencies, [{ name: 'ctx-meter', version: '^0.6.0' }]);
 });
 
-test('versions agree at 0.4.2', () => {
-  assert.equal(market().version, '0.4.2');
-  assert.equal(plugin().version, '0.4.2');
+test('versions agree at 0.4.3', () => {
+  assert.equal(market().version, '0.4.3');
+  assert.equal(plugin().version, '0.4.3');
 });
 
 test('plugin.json author Nicholas Shore, MIT', () => {

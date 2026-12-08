@@ -170,7 +170,7 @@ test('audit line written only with NESTOR_GUARD_LOG', () => {
   assert.equal(fs.readdirSync(PLUGIN).some((f) => f.endsWith('.jsonl')), false);
 });
 
-test('hooks.json matches Agent|Task, SubagentHandback, MCP tools and brief writes and uses CLAUDE_PLUGIN_ROOT', () => {
+test('hooks.json matches Agent|Task, SubagentHandback, MCP tools, Bash git staging and brief writes and uses CLAUDE_PLUGIN_ROOT', () => {
   const hooks = JSON.parse(fs.readFileSync(path.join(PLUGIN, 'hooks', 'hooks.json'), 'utf8'));
   assert.deepEqual(hooks, {
     hooks: {
@@ -186,6 +186,10 @@ test('hooks.json matches Agent|Task, SubagentHandback, MCP tools and brief write
         {
           matcher: 'mcp__.*',
           hooks: [{ type: 'command', command: 'node "${CLAUDE_PLUGIN_ROOT}/scripts/mcp-guard.mjs"' }],
+        },
+        {
+          matcher: 'Bash',
+          hooks: [{ type: 'command', command: 'node "${CLAUDE_PLUGIN_ROOT}/scripts/git-guard.mjs"' }],
         },
       ],
       PostToolUse: [
