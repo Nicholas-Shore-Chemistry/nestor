@@ -526,6 +526,13 @@ the call is denied. List read tools only. The grunt runs on Haiku, which can cor
 "M365" into "M3"), so writes stay with a stronger agent. Mind `*`: `mcp__docs__*` lets through that server's write
 tools too.
 
+`git-guard.mjs`, a hook on `Bash` for every agent and the main session, denies blanket staging: `git add` or `git stage`
+with `-A`, `--all`, `-u`, `--update`, `-f`, `--force` or `--no-ignore-removal`, or with a whole-tree pathspec (`.`,
+`./`, `*`, `:/`, `:(top)`), and `git commit -a` or `--all`. Such a command can commit secrets or stray files to a remote
+repo. It looks through `git -C <dir>` and the other global options, `VAR=value` prefixes and every part of a compound
+command. Staging by name passes. The denial tells the agent to stage its own files by name. The hook fails open: input
+it can't read gets no decision, and the normal permission flow applies.
+
 Every task starts and ends with a git guard: the grunt reports the branch and HEAD it saw first and last, so a task
 that switched branches shows up as failed. A grunt is rotated when its context passes `grunt.rotateK`, and replaced
 instead of woken when it has been idle longer than `grunt.coldIdleMin` with a context above `grunt.coldCtxK`.

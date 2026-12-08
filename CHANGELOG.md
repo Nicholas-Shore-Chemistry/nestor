@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- New plugin hook `git-guard.mjs` (`PreToolUse` on `Bash`, every agent and the main session): denies blanket staging,
+  `git add` with `-A`, `--all`, `-u`, `--update`, `-f`, `--force`, `--no-ignore-removal` or a whole-tree pathspec
+  (`.`, `./`, `*`, `:/`, `:(top)`), and `git commit -a`/`--all`, also behind `git -C <dir>`, other global options and
+  in compound commands. Staging by name passes. Fails open.
+- Command rule (`workflow.md`, copied into every worker and reviewer brief) and `nestor:worker`: stage your files and
+  your handoff by name once written. A sub-orchestrator had written "orchestration/* stay unstaged" into a brief that
+  also asked for the handoff, and auto mode then denied the worker's `git add` of its own handoff.
+- `workflow.md`: dropped the note that a pipe into `grep` or `tail` needs its own allow rule; the command rule allows
+  no pipes.
+
 ## 0.4.2
 
 - `docs/writing-briefs.md`: new sections "Models and effort" (take seats from the `workflow.md` §3 table, not from

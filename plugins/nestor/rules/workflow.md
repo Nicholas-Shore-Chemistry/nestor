@@ -24,11 +24,10 @@ don't echo files, diffs or code; reports go to files, replies at most 15 lines; 
   command a single plain `node`, `git` or `sleep <n>` command, with no `&&`, `;`, pipes, heredocs, `$(...)`,
   redirections, `cd` or `VAR=value` prefixes; commit with `git commit -m '<summary>'`, one more `-m '<paragraph>'` per
   paragraph, no `'` inside; write only your own handoff, at its given path (folder missing: stop and report), never
-  `rules.md`.
+  `rules.md`; stage your files and that handoff by name once written.
 - **Verify with scripts first**: tests, linter and type check through Bash, verbose output filtered to failures (a
-  dot reporter, the runner's filter flags, or a file read in part; a pipe into `grep` or `tail` needs its own
-  allow rule). Read only the part of a file or log you need. A browser only for what only a browser shows, text
-  extraction over screenshots.
+  dot reporter, the runner's filter flags, or a file read in part). Read only the part of a file or log you need. A
+  browser only for what only a browser shows, text extraction over screenshots.
 - **Review.** Per task or bundle (`core.md` §2); re-reviews as in §3.
 - **Minors.** Only minor findings: no fix dispatch; add them to the next undispatched task brief (until then, in
   the handoff). No task left: fix few-line ones yourself, tests after (denied: carry it); carry the rest as
